@@ -1,4 +1,4 @@
-name: Release Desktop (Tauri)
+name: Release All Platforms (Tauri)
 
 on:
   push:
@@ -14,6 +14,10 @@ on:
         description: "Mark GitHub Release as a prerelease"
         type: boolean
         default: false
+      include_mobile:
+        description: "Also build Android APK and iOS IPA"
+        type: boolean
+        default: true
 
 concurrency:
   group: release-desktop-${{ github.ref }}
@@ -131,3 +135,55 @@ jobs:
           releaseDraft: ${{ github.event_name != 'workflow_dispatch' || inputs.release_draft }}
           prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || (github.event_name == 'push' && contains(github.ref_name, '-')) }}
           args: ${{ matrix.args }} ${{ steps.mac_icon.outputs.extra_args }}
+
+  build-mobile:
+    name: Mobile
+    if: github.event_name != 'workflow_dispatch' || inputs.include_mobile
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-mobile.yml
+    with:
+      platform: both
+      ref: ${{ github.ref }}
+    secrets: inherit
+
+  attach-mobile-assets:
+    name: Attach Android & iOS Assets to Release
+    needs: [release-tauri, build-mobile]
+    if: needs.release-tauri.result == 'success' && needs.build-mobile.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Android APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: threadboard-android-apk
+          path: mobile-assets
+
+      - name: Download iOS IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: threadboard-ios-ipa
+          path: mobile-assets
+
+      - name: Upload mobile assets to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v$(node -p "require('./desktop/tauri.conf.json').version")"
+          echo "Attaching mobile assets to release ${TAG}:"
+          ls -lh mobile-assets
+          for attempt in 1 2 3; do
+            if gh release upload "$TAG" mobile-assets/* --clobber; then
+              exit 0
+            fi
+            echo "Attempt ${attempt} failed; retrying in 5s..."
+            sleep 5
+          done
+          exit 1

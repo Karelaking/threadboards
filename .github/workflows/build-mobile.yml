@@ -1,6 +1,18 @@
 name: Build Mobile (Tauri)
 
 on:
+  workflow_call:
+    inputs:
+      platform:
+        description: "Target mobile platform"
+        type: string
+        required: false
+        default: "both"
+      ref:
+        description: "Git ref or tag to build"
+        type: string
+        required: false
+        default: ""
   workflow_dispatch:
     inputs:
       platform:
@@ -12,18 +24,23 @@ on:
           - android
           - ios
 
+permissions:
+  contents: read
+
 concurrency:
-  group: build-mobile-${{ github.ref }}
+  group: build-mobile-${{ inputs.ref || github.ref }}
   cancel-in-progress: false
 
 jobs:
   android:
     name: Build Android (APK)
-    if: inputs.platform == 'both' || inputs.platform == 'android'
+    if: (inputs.platform || 'both') == 'both' || inputs.platform == 'android'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -69,22 +86,81 @@ jobs:
       - name: Build Android APKs
         env:
           NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
-        run: pnpm tauri android build --apk
+        run: pnpm tauri android build --apk --ci
 
-      - name: Upload Android APK artifacts
+      - name: Package (and optionally sign) Android APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./desktop/tauri.conf.json').version")
+          mkdir -p dist-mobile
+
+          APK_SRC=$(find desktop/gen/android/app/build/outputs/apk -type f -name "*universal*release*.apk" | head -n 1 || true)
+          if [ -z "$APK_SRC" ]; then
+            APK_SRC=$(find desktop/gen/android/app/build/outputs/apk -type f -name "*release*.apk" | head -n 1 || true)
+          fi
+          if [ -z "$APK_SRC" ]; then
+            echo "::error::No release APK found under desktop/gen/android/app/build/outputs/apk"
+            find desktop/gen/android/app/build/outputs/apk -maxdepth 5 || true
+            exit 1
+          fi
+          echo "Found APK: $APK_SRC"
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -type f -name "apksigner" | sort -V | tail -n 1)
+            if [ -z "$APKSIGNER" ]; then
+              echo "::error::apksigner not found under ${ANDROID_HOME}/build-tools"
+              exit 1
+            fi
+            OUT_APK="dist-mobile/Threadboard_${VERSION}_android.apk"
+            "$APKSIGNER" sign \
+              --ks "$KEYSTORE_PATH" \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
+              --key-pass "env:ANDROID_KEY_PASSWORD" \
+              --out "$OUT_APK" \
+              "$APK_SRC"
+            "$APKSIGNER" verify "$OUT_APK"
+            echo "Signed Android APK: $OUT_APK"
+          else
+            OUT_APK="dist-mobile/Threadboard_${VERSION}_android-unsigned.apk"
+            cp "$APK_SRC" "$OUT_APK"
+            {
+              echo "### Android APK (unsigned)"
+              echo "Built \`${OUT_APK}\` without signing secrets."
+              echo "To produce directly installable signed APKs, configure these repository secrets:"
+              echo "\`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Clean up temporary Android keystore
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/release.keystore"
+
+      - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: threadboard-android-apk
-          path: desktop/gen/android/app/build/outputs/apk/**/*.apk
+          path: dist-mobile/*.apk
           if-no-files-found: error
 
   ios:
-    name: Build iOS (unsigned simulator)
-    if: inputs.platform == 'both' || inputs.platform == 'ios'
+    name: Build iOS (IPA)
+    if: (inputs.platform || 'both') == 'both' || inputs.platform == 'ios'
     runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -95,10 +171,10 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - name: Install Rust stable with iOS targets
+      - name: Install Rust stable with iOS target
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+          targets: aarch64-apple-ios
 
       - name: Cache Rust build artifacts
         uses: swatinem/rust-cache@v2
@@ -110,17 +186,63 @@ jobs:
 
       - name: Initialize iOS project if missing
         shell: bash
+        env:
+          APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
         run: |
           if [ ! -d desktop/gen/apple ]; then
-            pnpm tauri ios init --ci
+            APPLE_DEVELOPMENT_TEAM="${APPLE_DEVELOPMENT_TEAM:-0000000000}" pnpm tauri ios init --ci
           fi
 
-      - name: Build iOS app
-        run: pnpm tauri ios build --ci
+      - name: Build and package iOS IPA
+        shell: bash
+        env:
+          APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./desktop/tauri.conf.json').version")
+          mkdir -p dist-mobile
 
-      - name: Upload iOS artifacts
+          if [ -n "$APPLE_DEVELOPMENT_TEAM" ] && [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_KEY_ID" ] && [ -n "$APPLE_API_ISSUER" ]; then
+            echo "Apple signing credentials detected — building signed IPA."
+            pnpm tauri ios build --ci --target aarch64 --export-method app-store-connect
+            IPA_SRC=$(find desktop/gen/apple/build -type f -name "*.ipa" | head -n 1 || true)
+            if [ -z "$IPA_SRC" ]; then
+              echo "::error::Signed IPA not found under desktop/gen/apple/build"
+              exit 1
+            fi
+            cp "$IPA_SRC" "dist-mobile/Threadboard_${VERSION}_ios.ipa"
+          else
+            echo "No Apple signing credentials configured — building unsigned IPA for sideloading."
+            pnpm tauri ios build --ci --target aarch64 --no-sign --archive-only
+            APP_DIR=$(find desktop/gen/apple/build -type d -path "*.xcarchive/Products/Applications/*.app" | head -n 1 || true)
+            if [ -z "$APP_DIR" ]; then
+              APP_DIR=$(find desktop/gen/apple/build -type d -name "*.app" | head -n 1 || true)
+            fi
+            if [ -z "$APP_DIR" ]; then
+              echo "::error::Built .app bundle not found under desktop/gen/apple/build"
+              find desktop/gen/apple/build -maxdepth 4 || true
+              exit 1
+            fi
+            echo "Packaging app bundle: $APP_DIR"
+            STAGE_DIR=$(mktemp -d)
+            mkdir -p "$STAGE_DIR/Payload"
+            cp -R "$APP_DIR" "$STAGE_DIR/Payload/"
+            (cd "$STAGE_DIR" && zip -qry "${GITHUB_WORKSPACE}/dist-mobile/Threadboard_${VERSION}_ios-unsigned.ipa" Payload)
+            rm -rf "$STAGE_DIR"
+            {
+              echo "### iOS IPA (unsigned)"
+              echo "Built \`dist-mobile/Threadboard_${VERSION}_ios-unsigned.ipa\` for sideloading (AltStore / SideStore / Sideloadly)."
+              echo "To produce signed App Store / TestFlight IPAs, configure these repository secrets:"
+              echo "\`APPLE_DEVELOPMENT_TEAM\`, \`APPLE_API_KEY\`, \`APPLE_API_KEY_ID\`, \`APPLE_API_ISSUER\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload iOS IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: threadboard-ios
-          path: desktop/gen/apple/build/**/*.ipa
-          if-no-files-found: warn
+          name: threadboard-ios-ipa
+          path: dist-mobile/*.ipa
+          if-no-files-found: error

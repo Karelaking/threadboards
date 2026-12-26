@@ -1,4 +1,4 @@
-name: Auto Version & Release Desktop
+name: Auto Version & Release All Platforms
 
 on:
   push:
@@ -223,3 +223,53 @@ jobs:
           releaseDraft: ${{ github.event_name == 'workflow_dispatch' && inputs.release_draft || false }}
           prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || contains(needs.version.outputs.tag, '-') }}
           args: ${{ matrix.args }} ${{ steps.mac_icon.outputs.extra_args }}
+
+  build-mobile:
+    name: Mobile
+    needs: version
+    if: needs.version.outputs.should_release == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-mobile.yml
+    with:
+      platform: both
+      ref: ${{ needs.version.outputs.tag }}
+    secrets: inherit
+
+  attach-mobile-assets:
+    name: Attach Android & iOS Assets to Release
+    needs: [version, release, build-mobile]
+    if: needs.version.outputs.should_release == 'true' && needs.release.result == 'success' && needs.build-mobile.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Android APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: threadboard-android-apk
+          path: mobile-assets
+
+      - name: Download iOS IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: threadboard-ios-ipa
+          path: mobile-assets
+
+      - name: Upload mobile assets to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.version.outputs.tag }}"
+          echo "Attaching mobile assets to release ${TAG}:"
+          ls -lh mobile-assets
+          for attempt in 1 2 3; do
+            if gh release upload "$TAG" mobile-assets/* --clobber; then
+              exit 0
+            fi
+            echo "Attempt ${attempt} failed; retrying in 5s..."
+            sleep 5
+          done
+          exit 1
