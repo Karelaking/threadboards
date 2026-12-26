@@ -107,7 +107,7 @@ function applyCanvasStylePatch(
   });
 
   api.updateScene({
-    elements: (changed ? nextElements : undefined) as Parameters<
+    elements: (changed ? nextElements : undefined) as unknown as Parameters<
       ExcalidrawImperativeAPI["updateScene"]
     >[0]["elements"],
     appState: appStatePatch as Parameters<ExcalidrawImperativeAPI["updateScene"]>[0]["appState"],
@@ -326,7 +326,9 @@ export function CanvasPropertyBar({
     if (selected.length === 0) return;
     const next = direction === "forward" ? [...rest, ...selected] : [...selected, ...rest];
     api.updateScene({
-      elements: next as Parameters<ExcalidrawImperativeAPI["updateScene"]>[0]["elements"],
+      elements: next as unknown as Parameters<
+        ExcalidrawImperativeAPI["updateScene"]
+      >[0]["elements"],
     });
     onAnnounce(direction === "forward" ? "Brought to front" : "Sent to back");
   };
@@ -345,7 +347,9 @@ export function CanvasPropertyBar({
       return el;
     });
     api.updateScene({
-      elements: next as Parameters<ExcalidrawImperativeAPI["updateScene"]>[0]["elements"],
+      elements: next as unknown as Parameters<
+        ExcalidrawImperativeAPI["updateScene"]
+      >[0]["elements"],
       appState: { selectedElementIds: {} },
     });
     onAnnounce("Selected shapes deleted");
