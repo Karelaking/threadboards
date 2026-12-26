@@ -216,7 +216,7 @@ jobs:
             cp "$IPA_SRC" "dist-mobile/Threadboard_${VERSION}_ios.ipa"
           else
             echo "No Apple signing credentials configured — building unsigned IPA for sideloading."
-            pnpm tauri ios build --ci --target aarch64 --no-sign --archive-only
+            APPLE_DEVELOPMENT_TEAM="${APPLE_DEVELOPMENT_TEAM:-0000000000}" pnpm tauri ios build --ci --target aarch64 --no-sign --archive-only
             APP_DIR=$(find desktop/gen/apple/build -type d -path "*.xcarchive/Products/Applications/*.app" | head -n 1 || true)
             if [ -z "$APP_DIR" ]; then
               APP_DIR=$(find desktop/gen/apple/build -type d -name "*.app" | head -n 1 || true)
