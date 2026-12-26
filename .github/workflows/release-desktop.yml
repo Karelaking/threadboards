@@ -150,7 +150,7 @@ jobs:
   attach-mobile-assets:
     name: Attach Android & iOS Assets to Release
     needs: [release-tauri, build-mobile]
-    if: needs.release-tauri.result == 'success' && needs.build-mobile.result == 'success'
+    if: ${{ always() && needs.release-tauri.result == 'success' && needs.build-mobile.result != 'cancelled' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -159,12 +159,14 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download Android APK artifact
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: threadboard-android-apk
           path: mobile-assets
 
       - name: Download iOS IPA artifact
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: threadboard-ios-ipa
@@ -176,6 +178,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          if [ ! -d mobile-assets ] || [ -z "$(ls -A mobile-assets 2>/dev/null)" ]; then
+            echo "::warning::No mobile artifacts were produced to attach."
+            exit 0
+          fi
           TAG="v$(node -p "require('./desktop/tauri.conf.json').version")"
           echo "Attaching mobile assets to release ${TAG}:"
           ls -lh mobile-assets

@@ -239,18 +239,20 @@ jobs:
   attach-mobile-assets:
     name: Attach Android & iOS Assets to Release
     needs: [version, release, build-mobile]
-    if: needs.version.outputs.should_release == 'true' && needs.release.result == 'success' && needs.build-mobile.result == 'success'
+    if: ${{ always() && needs.version.outputs.should_release == 'true' && needs.release.result == 'success' && needs.build-mobile.result != 'cancelled' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Download Android APK artifact
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: threadboard-android-apk
           path: mobile-assets
 
       - name: Download iOS IPA artifact
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: threadboard-ios-ipa
@@ -262,6 +264,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          if [ ! -d mobile-assets ] || [ -z "$(ls -A mobile-assets 2>/dev/null)" ]; then
+            echo "::warning::No mobile artifacts were produced to attach."
+            exit 0
+          fi
           TAG="${{ needs.version.outputs.tag }}"
           echo "Attaching mobile assets to release ${TAG}:"
           ls -lh mobile-assets
