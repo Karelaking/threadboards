@@ -109,21 +109,21 @@ export function VaultWorkspaceSkeleton({ mode = "library" }: VaultWorkspaceSkele
           </div>
         ) : mode === "map" ? (
           <div className="flex h-[calc(100dvh-3rem)] flex-col md:h-dvh">
-            <div className="flex items-center justify-between border-b border-border/80 px-4 py-3 sm:px-6">
-              <div className="flex items-center gap-2.5">
-                <Skeleton className="size-8 rounded-lg" />
-                <div className="flex flex-col gap-1.5">
-                  <Skeleton className="h-4 w-32 rounded" />
-                  <Skeleton className="hidden h-3 w-56 rounded sm:block" />
-                </div>
-              </div>
+            <div className="flex h-11 items-center justify-between gap-3 border-b border-border/60 px-2 sm:px-3">
               <div className="flex items-center gap-2">
-                <Skeleton className="h-8 w-40 rounded-md" />
-                <Skeleton className="h-8 w-24 rounded-md" />
+                <Skeleton className="size-4 rounded" />
+                <Skeleton className="h-4 w-28 rounded" />
+                <Skeleton className="hidden h-4 w-24 rounded-full sm:block" />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Skeleton className="hidden h-7 w-36 rounded-md sm:block" />
+                <Skeleton className="h-7 w-16 rounded-md" />
+                <Skeleton className="size-7 rounded-md" />
+                <Skeleton className="size-7 rounded-md" />
               </div>
             </div>
-            <div className="flex flex-1 items-center justify-center bg-surface/30">
-              <Skeleton className="size-48 rounded-full" />
+            <div className="relative flex flex-1 items-center justify-center bg-background">
+              <Skeleton className="size-44 rounded-full bg-surface/65" />
             </div>
           </div>
         ) : (
