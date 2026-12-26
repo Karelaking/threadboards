@@ -186,6 +186,7 @@ export function VaultGraphMap({
   const [hoveredNodeId, setHoveredNodeId] = React.useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = React.useState<string | null>(null);
   const [nodeIndexOpen, setNodeIndexOpen] = React.useState(false);
+  const [shuffleSeed, setShuffleSeed] = React.useState(0);
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [newMenuOpen, setNewMenuOpen] = React.useState(false);
   const [statusAnnouncement, setStatusAnnouncement] = React.useState("");
@@ -285,10 +286,22 @@ export function VaultGraphMap({
       (link) => visibleIds.has(link.source) && visibleIds.has(link.target),
     );
     return {
-      nodes: visibleNodes.map((n) => ({ ...n })),
+      nodes: visibleNodes.map((n, index) => {
+        if (shuffleSeed === 0) return { ...n };
+        // Pure golden-angle orbital scatter so each shuffle blooms cleanly without mutating nodes or calling Math.random() in render
+        const angle = (index * 2.3999632 + shuffleSeed * 1.6180339) % (Math.PI * 2);
+        const dist = 50 + ((index * 37 + shuffleSeed * 73) % 130);
+        return {
+          ...n,
+          x: Math.cos(angle) * dist,
+          y: Math.sin(angle) * dist,
+          vx: Math.cos(angle) * 6,
+          vy: Math.sin(angle) * 6,
+        };
+      }),
       links: visibleLinks.map((l) => ({ ...l })),
     };
-  }, [rawGraph, searchQuery, kindFilter]);
+  }, [rawGraph, searchQuery, kindFilter, shuffleSeed]);
 
   const nodeById = React.useMemo(() => {
     const map = new Map<string, VaultGraphNode>();
@@ -422,25 +435,16 @@ export function VaultGraphMap({
 
   const handleShuffle = React.useCallback(() => {
     const api = graphRef.current;
-    if (!api) return;
     setPhysicsPaused(false);
-    api.resumeAnimation();
-    // Apply gentle random impulse so the constellation playfully blooms into a new layout
-    for (const node of filteredGraph.nodes) {
-      const mutable = node as unknown as {
-        vx?: number;
-        vy?: number;
-        fx?: number;
-        fy?: number;
-      };
-      delete mutable.fx;
-      delete mutable.fy;
-      mutable.vx = (Math.random() - 0.5) * 14;
-      mutable.vy = (Math.random() - 0.5) * 14;
+    setShuffleSeed((prev) => prev + 1);
+    if (api) {
+      api.resumeAnimation();
+      window.setTimeout(() => {
+        graphRef.current?.d3ReheatSimulation();
+      }, 0);
     }
-    api.d3ReheatSimulation();
     setStatusAnnouncement("Shuffled constellation layout.");
-  }, [filteredGraph.nodes]);
+  }, []);
 
   const handleZoomBy = React.useCallback(
     (factor: number, label: string) => {
