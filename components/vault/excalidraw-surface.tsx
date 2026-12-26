@@ -6,18 +6,37 @@ import { convertToExcalidrawElements, Excalidraw } from "@excalidraw/excalidraw"
 import type {
   ExcalidrawImperativeAPI,
   ExcalidrawInitialDataState,
+  ToolType,
 } from "@excalidraw/excalidraw/types";
 
 import "@excalidraw/excalidraw/index.css";
 
 import { makeModusLinkUrl, parseModusLinkTarget, type VaultCanvasScene } from "@/lib/modus-canvas";
+import type { CanvasSelectionStyleSnapshot } from "@/components/vault/canvas-property-bar";
 import type { VaultFileRecord } from "@/lib/modus-vault";
+
+export interface ExcalidrawActiveToolState {
+  type: ToolType;
+  locked: boolean;
+}
 
 export interface ExcalidrawSurfaceProps {
   initialScene: VaultCanvasScene;
   onSceneChange: (scene: VaultCanvasScene) => void;
   onOpenLinkedTarget: (target: string) => void;
   insertLinksRef?: React.MutableRefObject<((targets: VaultFileRecord[]) => void) | null>;
+  /** Optional ref exposing the Excalidraw imperative API to a host toolbar. */
+  apiRef?: React.MutableRefObject<ExcalidrawImperativeAPI | null>;
+  /** Called whenever Excalidraw's active tool or tool-lock state changes. */
+  onActiveToolChange?: (tool: ExcalidrawActiveToolState) => void;
+  /** Called whenever canvas selection transitions between empty and non-empty. */
+  onSelectionChange?: (hasSelection: boolean) => void;
+  /** Called with the live contextual style snapshot of the selected shape(s) or active drawing tool. */
+  onStyleSnapshotChange?: (snapshot: CanvasSelectionStyleSnapshot) => void;
+  /** Hides Excalidraw's built-in floating toolbar so tools live cleanly in the host top bar. */
+  hideToolbar?: boolean;
+  /** Controls visibility of Excalidraw's contextual properties panel (hidden by default so the canvas stays unobstructed). */
+  stylePanelOpen?: boolean;
   /** Removes the full-page minimum height when embedded inside a resizable note block. */
   compact?: boolean;
 }
@@ -50,11 +69,20 @@ export const ExcalidrawSurface = React.memo(function ExcalidrawSurface({
   onSceneChange,
   onOpenLinkedTarget,
   insertLinksRef,
+  apiRef,
+  onActiveToolChange,
+  onSelectionChange,
+  onStyleSnapshotChange,
+  hideToolbar = false,
+  stylePanelOpen = false,
   compact = false,
 }: ExcalidrawSurfaceProps) {
   const { resolvedTheme } = useTheme();
   const [excalidrawAPI, setExcalidrawAPI] = React.useState<ExcalidrawImperativeAPI | null>(null);
   const sectionRef = React.useRef<HTMLElement | null>(null);
+  const lastActiveToolKeyRef = React.useRef<string>("");
+  const lastHasSelectionRef = React.useRef<boolean>(false);
+  const lastStyleSnapshotKeyRef = React.useRef<string>("");
   const lastFingerprintRef = React.useRef<string>(
     computeSceneFingerprint(
       initialScene.elements as Array<{ version?: number; versionNonce?: number }>,
@@ -65,10 +93,40 @@ export const ExcalidrawSurface = React.memo(function ExcalidrawSurface({
   );
   const onSceneChangeRef = React.useRef(onSceneChange);
   const onOpenLinkedTargetRef = React.useRef(onOpenLinkedTarget);
+  const onActiveToolChangeRef = React.useRef(onActiveToolChange);
+  const onSelectionChangeRef = React.useRef(onSelectionChange);
+  const onStyleSnapshotChangeRef = React.useRef(onStyleSnapshotChange);
   React.useEffect(() => {
     onSceneChangeRef.current = onSceneChange;
     onOpenLinkedTargetRef.current = onOpenLinkedTarget;
-  }, [onSceneChange, onOpenLinkedTarget]);
+    onActiveToolChangeRef.current = onActiveToolChange;
+    onSelectionChangeRef.current = onSelectionChange;
+    onStyleSnapshotChangeRef.current = onStyleSnapshotChange;
+  }, [
+    onSceneChange,
+    onOpenLinkedTarget,
+    onActiveToolChange,
+    onSelectionChange,
+    onStyleSnapshotChange,
+  ]);
+
+  const handleSetExcalidrawAPI = React.useCallback(
+    (api: ExcalidrawImperativeAPI) => {
+      setExcalidrawAPI(api);
+      if (apiRef) {
+        apiRef.current = api;
+      }
+    },
+    [apiRef],
+  );
+
+  React.useEffect(() => {
+    if (!apiRef) return;
+    apiRef.current = excalidrawAPI;
+    return () => {
+      apiRef.current = null;
+    };
+  }, [apiRef, excalidrawAPI]);
 
   const emitTimerRef = React.useRef<number | null>(null);
   const pendingSceneRef = React.useRef<VaultCanvasScene | null>(null);
@@ -184,20 +242,140 @@ export const ExcalidrawSurface = React.memo(function ExcalidrawSurface({
       aria-label="Infinite drawing canvas"
       onPointerDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}
-      className={
-        compact
-          ? "modus-excalidraw h-full min-h-0 w-full"
-          : "modus-excalidraw h-full min-h-[28rem] w-full"
-      }
+      className={[
+        "modus-excalidraw w-full",
+        hideToolbar ? "modus-excalidraw-topbar-tools" : "",
+        stylePanelOpen ? "modus-excalidraw-style-open" : "",
+        compact ? "h-full min-h-0" : "h-full min-h-[28rem]",
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
       <Excalidraw
-        excalidrawAPI={setExcalidrawAPI}
+        excalidrawAPI={handleSetExcalidrawAPI}
         theme={resolvedTheme === "dark" ? "dark" : "light"}
         initialData={initialData}
         detectScroll
         handleKeyboardGlobally={false}
         autoFocus={false}
+        UIOptions={{
+          canvasActions: {
+            toggleTheme: false,
+            saveToActiveFile: false,
+          },
+        }}
         onChange={(elements, appState, files) => {
+          if (onActiveToolChangeRef.current && appState.activeTool) {
+            const rawType = appState.activeTool.type;
+            const locked = Boolean(appState.activeTool.locked);
+            const nextToolKey = `${rawType}:${locked ? 1 : 0}`;
+            if (nextToolKey !== lastActiveToolKeyRef.current) {
+              lastActiveToolKeyRef.current = nextToolKey;
+              onActiveToolChangeRef.current({
+                type: rawType === "custom" ? "selection" : rawType,
+                locked,
+              });
+            }
+          }
+
+          if (onSelectionChangeRef.current || onStyleSnapshotChangeRef.current) {
+            const selectedMap = appState.selectedElementIds as Record<string, boolean> | undefined;
+            const selectedIds = selectedMap
+              ? Object.keys(selectedMap).filter((id) => selectedMap[id])
+              : [];
+            const hasSelection = selectedIds.length > 0;
+            if (onSelectionChangeRef.current && hasSelection !== lastHasSelectionRef.current) {
+              lastHasSelectionRef.current = hasSelection;
+              onSelectionChangeRef.current(hasSelection);
+            }
+
+            if (onStyleSnapshotChangeRef.current) {
+              const selectedSet = new Set(selectedIds);
+              const firstSelected = hasSelection
+                ? (elements as unknown as Array<Record<string, unknown>>).find(
+                    (el) =>
+                      typeof el.id === "string" && selectedSet.has(el.id) && el.isDeleted !== true,
+                  )
+                : undefined;
+              const rawSourceType =
+                typeof firstSelected?.type === "string"
+                  ? firstSelected.type
+                  : appState.activeTool.type;
+              const kind: CanvasSelectionStyleSnapshot["kind"] =
+                rawSourceType === "arrow"
+                  ? "arrow"
+                  : rawSourceType === "line"
+                    ? "line"
+                    : rawSourceType === "freedraw"
+                      ? "freedraw"
+                      : rawSourceType === "text"
+                        ? "text"
+                        : rawSourceType === "frame"
+                          ? "frame"
+                          : "shape";
+
+              const snapshot: CanvasSelectionStyleSnapshot = {
+                hasSelection,
+                kind,
+                selectedCount: selectedIds.length,
+                strokeColor:
+                  typeof firstSelected?.strokeColor === "string"
+                    ? firstSelected.strokeColor
+                    : String(appState.currentItemStrokeColor ?? "#1e1e1e"),
+                backgroundColor:
+                  typeof firstSelected?.backgroundColor === "string"
+                    ? firstSelected.backgroundColor
+                    : String(appState.currentItemBackgroundColor ?? "transparent"),
+                fillStyle: (firstSelected?.fillStyle ??
+                  appState.currentItemFillStyle ??
+                  "hachure") as CanvasSelectionStyleSnapshot["fillStyle"],
+                strokeWidth:
+                  typeof firstSelected?.strokeWidth === "number"
+                    ? firstSelected.strokeWidth
+                    : Number(appState.currentItemStrokeWidth ?? 2),
+                strokeStyle: (firstSelected?.strokeStyle ??
+                  appState.currentItemStrokeStyle ??
+                  "solid") as CanvasSelectionStyleSnapshot["strokeStyle"],
+                roughness:
+                  typeof firstSelected?.roughness === "number"
+                    ? firstSelected.roughness
+                    : Number(appState.currentItemRoughness ?? 1),
+                roundness: firstSelected
+                  ? firstSelected.roundness
+                    ? "round"
+                    : "sharp"
+                  : appState.currentItemRoundness === "sharp"
+                    ? "sharp"
+                    : "round",
+                opacity:
+                  typeof firstSelected?.opacity === "number"
+                    ? firstSelected.opacity
+                    : Number(appState.currentItemOpacity ?? 100),
+                fontFamily:
+                  typeof firstSelected?.fontFamily === "number"
+                    ? firstSelected.fontFamily
+                    : Number(appState.currentItemFontFamily ?? 1),
+                fontSize:
+                  typeof firstSelected?.fontSize === "number"
+                    ? firstSelected.fontSize
+                    : Number(appState.currentItemFontSize ?? 20),
+                textAlign: (firstSelected?.textAlign ??
+                  appState.currentItemTextAlign ??
+                  "left") as CanvasSelectionStyleSnapshot["textAlign"],
+                endArrowhead:
+                  firstSelected?.type === "arrow"
+                    ? ((firstSelected.endArrowhead as string | null) ?? null)
+                    : ((appState.currentItemEndArrowhead as string | null) ?? "arrow"),
+              };
+
+              const key = JSON.stringify(snapshot);
+              if (key !== lastStyleSnapshotKeyRef.current) {
+                lastStyleSnapshotKeyRef.current = key;
+                onStyleSnapshotChangeRef.current(snapshot);
+              }
+            }
+          }
+
           const nextFingerprint = computeSceneFingerprint(
             elements,
             files as unknown as Record<string, unknown>,

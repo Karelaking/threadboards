@@ -2341,6 +2341,7 @@ export function VaultWorkspace({
             <VaultCanvasEditor
               file={displayedEditorFile}
               allFiles={vaultState.files}
+              folders={vaultState.folders}
               saveState={saveState}
               onRetrySave={handleRetrySave}
               onChangeMarkdown={handleMarkdownChange}
@@ -2349,6 +2350,20 @@ export function VaultWorkspace({
               onOpenGraphMap={handleOpenGraphMap}
               onDownloadMarkdown={handleDownloadActiveFile}
               onCloseFile={() => void handleCloseActiveFile()}
+              onTitleChange={handleActiveTitleChange}
+              onDuplicatePage={(target) => void handleDuplicatePage(target)}
+              onRenameMovePage={handleOpenRenameModal}
+              onMoveToFolder={handleMoveNoteToFolder}
+              onDeletePage={requestDeleteNote}
+              onToggleTheme={(nextTheme) => {
+                void updateConfigOverrides({ theme: nextTheme })
+                  .then((cfg) => {
+                    setVaultState((prev) => ({ ...prev, config: cfg }));
+                  })
+                  .catch(() => {
+                    // Non-blocking fallback when storage permission is interrupted
+                  });
+              }}
             />
           ) : isDatabaseActive ? (
             <VaultDatabaseView
@@ -2424,21 +2439,21 @@ export function VaultWorkspace({
             onNewCanvas={() => void handleCreateFileDirect("canvas")}
           />
         ) : routeMode === "canvas" ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-12 text-center">
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-brand-purple-soft text-brand-purple">
-              <PikaIcon icon={LayerThreeIcon} className="size-6" aria-hidden="true" />
+          <div className="flex flex-1 flex-col items-center justify-center gap-5 px-6 py-12 text-center">
+            <span className="flex size-11 items-center justify-center rounded-xl border border-border bg-surface text-muted-foreground">
+              <PikaIcon icon={LayerThreeIcon} className="size-5" aria-hidden="true" />
             </span>
-            <div className="max-w-md space-y-1.5">
+            <div className="max-w-sm space-y-1.5">
               <h1
                 id="workspace-content"
                 tabIndex={-1}
-                className="font-heading text-xl font-semibold tracking-tight text-foreground outline-none"
+                className="font-heading text-lg font-semibold tracking-tight text-foreground outline-none"
               >
-                Excalidraw Infinite Canvas
+                No canvas yet
               </h1>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Create a visual canvas stored cleanly as an{" "}
-                <code className="font-mono text-foreground">.excalidraw.md</code> Markdown file
+              <p className="text-[13px] leading-relaxed text-muted-foreground">
+                Create an infinite canvas stored as an{" "}
+                <code className="font-mono text-[12px] text-foreground">.excalidraw.md</code> file
                 inside{" "}
                 <strong className="font-medium text-foreground">{vaultState.vaultName}</strong> and
                 link notes bidirectionally.
@@ -2447,30 +2462,32 @@ export function VaultWorkspace({
             <div className="flex flex-wrap items-center justify-center gap-2">
               <Button
                 type="button"
+                size="sm"
                 onClick={() => void handleCreateFileDirect("canvas")}
-                className="gap-1.5 rounded-full bg-brand-purple px-5 text-xs text-brand-purple-foreground hover:bg-brand-purple/90"
+                className="h-8 gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-medium text-primary-foreground hover:bg-primary/90"
               >
                 <PikaIcon
                   data-icon="inline-start"
                   icon={PlusIcon}
-                  className="size-4"
+                  className="size-3.5"
                   aria-hidden="true"
                 />
-                <span>Create Infinite Canvas</span>
+                <span>New canvas</span>
               </Button>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
+                size="sm"
                 onClick={handleOpenGraphMap}
-                className="gap-1.5 text-xs"
+                className="h-8 gap-1.5 rounded-lg px-3 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <PikaIcon
                   data-icon="inline-start"
                   icon={MapIcon}
-                  className="size-4 text-brand-purple"
+                  className="size-3.5"
                   aria-hidden="true"
                 />
-                <span>Open Vault Map</span>
+                <span>Vault map</span>
               </Button>
             </div>
           </div>

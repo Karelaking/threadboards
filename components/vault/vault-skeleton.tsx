@@ -84,18 +84,27 @@ export function VaultWorkspaceSkeleton({ mode = "library" }: VaultWorkspaceSkele
 
         {mode === "canvas" ? (
           <div className="flex h-[calc(100dvh-3rem)] flex-col md:h-dvh">
-            <div className="flex items-center justify-between border-b border-border/80 px-4 py-2.5 sm:px-6">
-              <div className="flex items-center gap-2.5">
-                <Skeleton className="h-5 w-16 rounded-md" />
-                <Skeleton className="h-4 w-36 rounded" />
-              </div>
+            <div className="flex h-11 items-center justify-between gap-3 border-b border-border/60 px-2 sm:px-3">
               <div className="flex items-center gap-2">
-                <Skeleton className="h-8 w-24 rounded-md" />
-                <Skeleton className="h-8 w-20 rounded-md" />
+                <Skeleton className="size-7 rounded-md" />
+                <Skeleton className="size-4 rounded" />
+                <Skeleton className="h-4 w-32 rounded" />
+                <Skeleton className="hidden h-6 w-16 rounded-md sm:block" />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Skeleton className="hidden h-4 w-20 rounded sm:block" />
+                <Skeleton className="h-7 w-12 rounded-md" />
+                <Skeleton className="size-7 rounded-md" />
+                <Skeleton className="size-7 rounded-md" />
               </div>
             </div>
-            <div className="flex flex-1 items-center justify-center bg-surface/35 p-6">
-              <Skeleton className="h-full max-h-96 w-full max-w-3xl rounded-2xl" />
+            <div className="relative flex flex-1 items-center justify-center bg-background p-6">
+              <Skeleton className="h-full max-h-96 w-full max-w-3xl rounded-2xl bg-surface/60" />
+              <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border/60 bg-background/88 px-2 py-1 shadow-xs">
+                {Array.from({ length: 10 }).map((_, idx) => (
+                  <Skeleton key={idx} className="size-7 rounded-full" />
+                ))}
+              </div>
             </div>
           </div>
         ) : mode === "map" ? (

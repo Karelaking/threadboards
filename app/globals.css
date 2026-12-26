@@ -883,32 +883,253 @@
 }
 
 /* ==========================================================================
-   7. Excalidraw Canvas Integration (Threadboard Monochrome + Brand Purple)
+   7. Excalidraw Canvas Integration (Threadboard Notes-Ecosystem Minimal Theme)
+   Synchronizes Excalidraw's floating toolbars, islands, menus, and dark mode
+   surfaces with Threadboard's calm monochrome palette + restrained purple accent.
    ========================================================================== */
 
 .modus-excalidraw .excalidraw {
+  /* Typography aligned with the Notes editor */
+  --ui-font: var(--font-sans);
+
+  /* Brand & interactive accents */
   --color-primary: var(--brand-purple);
   --color-primary-darker: var(--brand-purple);
   --color-primary-darkest: var(--brand-purple);
   --color-primary-light: var(--brand-purple-soft);
+  --color-primary-light-darker: color-mix(in oklab, var(--brand-purple) 16%, transparent);
   --color-primary-hover: color-mix(in oklab, var(--brand-purple) 18%, transparent);
+  --color-brand-hover: var(--brand-purple);
+  --color-brand-active: var(--brand-purple);
+  --color-on-primary-container: var(--brand-purple);
+  --color-surface-primary-container: var(--brand-purple-soft);
+  --focus-highlight-color: var(--ring);
+  --link-color: var(--brand-purple);
+  --select-highlight-color: var(--brand-purple);
+
+  /* Calm matte surfaces matching Notes popovers & rails */
+  --default-bg-color: var(--background);
   --color-surface-lowest: var(--background);
   --color-surface-low: var(--surface);
   --color-surface-mid: var(--card);
   --color-surface-high: var(--popover);
+  --color-on-surface: var(--foreground);
+  --island-bg-color: color-mix(in oklab, var(--popover) 94%, transparent);
+  --popup-bg-color: var(--popover);
+  --popup-secondary-bg-color: var(--surface);
+  --popup-text-color: var(--popover-foreground);
+  --popup-text-inverted-color: var(--primary-foreground);
+  --sidebar-bg-color: var(--sidebar);
+  --sidebar-border-color: var(--sidebar-border);
+  --dialog-border-color: var(--border);
+  --default-border-color: var(--border);
+  --list-border-color: var(--border);
+  --color-border-outline-variant: var(--border);
+
+  /* Inputs & controls */
+  --input-bg-color: var(--background);
+  --input-border-color: var(--border);
+  --input-hover-bg-color: var(--surface);
+  --input-label-color: var(--muted-foreground);
+  --keybinding-color: var(--muted-foreground);
+  --button-color: var(--foreground);
+  --button-hover-bg: var(--accent);
+  --button-active-bg: var(--brand-purple-soft);
+  --button-active-border: color-mix(in oklab, var(--brand-purple) 30%, transparent);
+  --button-gray-1: var(--surface);
+  --button-gray-2: var(--accent);
+  --button-gray-3: var(--muted);
+
+  /* Quiet radii & restrained elevation (matches Notes dropdowns & popovers) */
+  --border-radius-lg: 0.75rem;
+  --border-radius-md: 0.5rem;
+  --shadow-island: 0 1px 2px oklch(0.2 0.004 90 / 0.05), 0 4px 12px oklch(0.2 0.004 90 / 0.05);
+  --scrollbar-thumb-hover: var(--muted-foreground);
 }
 
 .modus-excalidraw .excalidraw.theme--dark {
   --color-primary: var(--brand-purple);
+  --color-primary-darker: var(--brand-purple);
+  --color-primary-darkest: var(--brand-purple);
   --color-primary-light: var(--brand-purple-soft);
+  --color-primary-light-darker: color-mix(in oklab, var(--brand-purple) 20%, transparent);
+  --color-primary-hover: color-mix(in oklab, var(--brand-purple) 24%, transparent);
+  --color-brand-hover: var(--brand-purple);
+  --color-brand-active: var(--brand-purple);
+  --color-on-primary-container: var(--brand-purple);
+  --color-surface-primary-container: var(--brand-purple-soft);
+  --focus-highlight-color: var(--ring);
+  --link-color: var(--brand-purple);
+  --select-highlight-color: var(--brand-purple);
+
+  --default-bg-color: var(--background);
   --color-surface-lowest: var(--background);
   --color-surface-low: var(--surface);
   --color-surface-mid: var(--card);
   --color-surface-high: var(--popover);
+  --color-on-surface: var(--foreground);
+  --island-bg-color: color-mix(in oklab, var(--popover) 94%, transparent);
+  --popup-bg-color: var(--popover);
+  --popup-secondary-bg-color: var(--surface);
+  --popup-text-color: var(--popover-foreground);
+  --popup-text-inverted-color: var(--primary-foreground);
+  --sidebar-bg-color: var(--sidebar);
+  --sidebar-border-color: var(--sidebar-border);
+  --dialog-border-color: var(--border);
+  --default-border-color: var(--border);
+  --list-border-color: var(--border);
+  --color-border-outline-variant: var(--border);
+
+  --input-bg-color: var(--background);
+  --input-border-color: var(--border);
+  --input-hover-bg-color: var(--surface);
+  --input-label-color: var(--muted-foreground);
+  --keybinding-color: var(--muted-foreground);
+  --button-color: var(--foreground);
+  --button-hover-bg: var(--accent);
+  --button-active-bg: var(--brand-purple-soft);
+  --button-active-border: color-mix(in oklab, var(--brand-purple) 36%, transparent);
+  --button-gray-1: var(--surface);
+  --button-gray-2: var(--accent);
+  --button-gray-3: var(--muted);
+
+  --shadow-island: 0 2px 6px oklch(0 0 0 / 0.24), 0 8px 20px oklch(0 0 0 / 0.2);
+  --scrollbar-thumb: oklch(0.39 0 0);
+  --scrollbar-thumb-hover: var(--muted-foreground);
+}
+
+/* Crisp hairline borders on outer floating islands only (avoid double borders on nested panels) */
+.modus-excalidraw .excalidraw .App-toolbar.Island,
+.modus-excalidraw .excalidraw .App-menu__left.Island,
+.modus-excalidraw .excalidraw .layer-ui__wrapper__footer-left .Island,
+.modus-excalidraw .excalidraw .zoom-actions,
+.modus-excalidraw .excalidraw .undo-redo-buttons {
+  border: 1px solid var(--border);
+  backdrop-filter: blur(10px);
+}
+
+.modus-excalidraw .excalidraw .dropdown-menu-button,
+.modus-excalidraw .excalidraw .default-sidebar-trigger {
+  background-color: color-mix(in oklab, var(--popover) 94%, transparent);
+  border-color: var(--border);
+  color: var(--muted-foreground);
+  box-shadow: var(--shadow-island);
+  backdrop-filter: blur(10px);
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.modus-excalidraw .excalidraw .dropdown-menu-button:hover,
+.modus-excalidraw .excalidraw .default-sidebar-trigger:hover {
+  background-color: var(--accent);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+.modus-excalidraw .excalidraw .dropdown-menu .dropdown-menu-container {
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background-color: var(--popover);
+  box-shadow: var(--shadow-lg);
+}
+
+.modus-excalidraw .excalidraw .App-toolbar__divider {
+  background-color: var(--border);
+}
+
+/* Hide Excalidraw's built-in floating toolbar & Library trigger when standalone Canvas moves them into the top bar */
+.modus-excalidraw-topbar-tools .excalidraw .shapes-section,
+.modus-excalidraw-topbar-tools .excalidraw .App-toolbar-container,
+.modus-excalidraw-topbar-tools .excalidraw .App-toolbar--mobile,
+.modus-excalidraw-topbar-tools .excalidraw .layer-ui__wrapper__top-right .default-sidebar-trigger,
+.modus-excalidraw-topbar-tools .excalidraw .layer-ui__wrapper__top-right .sidebar-trigger {
+  display: none !important;
+}
+
+/* Keep Excalidraw's contextual properties sidebar (stroke, fill, font, layers) out of the canvas until requested */
+.modus-excalidraw-topbar-tools:not(.modus-excalidraw-style-open) .excalidraw .App-menu__left,
+.modus-excalidraw-topbar-tools:not(.modus-excalidraw-style-open) .excalidraw .App-bottom-bar {
+  display: none !important;
+}
+
+/* Style the contextual properties panel (auto-shown on shape select / drawing tool) as a compact Notes-style floating card */
+.modus-excalidraw-topbar-tools.modus-excalidraw-style-open .excalidraw .App-menu__left {
+  top: 0.75rem;
+  left: 0.75rem;
+  width: 12rem;
+  max-height: calc(100% - 4.75rem);
+  padding: 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background-color: color-mix(in oklab, var(--popover) 95%, transparent);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(12px);
+  --button-bg: var(--surface);
+  --button-hover-bg: var(--accent);
+}
+
+.modus-excalidraw-topbar-tools.modus-excalidraw-style-open .excalidraw.theme--dark .App-menu__left {
+  --button-bg: var(--card);
+  --button-hover-bg: var(--accent);
+}
+
+/* Keep mobile shape options clear of the slim bottom-center tool dock */
+@media (max-width: 767px) {
+  .modus-excalidraw-topbar-tools.modus-excalidraw-style-open .excalidraw .App-bottom-bar {
+    padding-bottom: calc(4rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* Hide scrollbars on the compact mobile/narrow Canvas tool strip while keeping scrolling accessible */
+.modus-canvas-tool-strip {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+
+.modus-canvas-tool-strip::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.modus-canvas-tool-strip [data-toolbar-item] {
+  scroll-snap-align: center;
+}
+
+/* Subtle horizontal edge fades only when the slim floating dock is narrower than its contents */
+@media (max-width: 44rem) {
+  .modus-canvas-tool-strip {
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 0.75rem,
+      #000 calc(100% - 0.75rem),
+      transparent 100%
+    );
+  }
+}
+
+@media (forced-colors: active) {
+  .modus-canvas-tool-strip [role="toolbar"] [aria-pressed="true"] {
+    background-color: Highlight;
+    color: HighlightText;
+    outline: 2px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  .modus-canvas-tool-strip [role="separator"] {
+    border-color: CanvasText;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .modus-blocknote .bn-side-menu button {
+  .modus-blocknote .bn-side-menu button,
+  .modus-excalidraw .excalidraw .dropdown-menu-button,
+  .modus-excalidraw .excalidraw .default-sidebar-trigger {
     transition: none;
   }
 }

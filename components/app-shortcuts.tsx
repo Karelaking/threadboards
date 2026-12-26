@@ -52,6 +52,10 @@ export function AppShortcuts(): ReactElement | null {
       }
 
       if (key === "d" || event.code === "KeyD") {
+        // Yield single-key "D" to the Canvas diamond tool anywhere inside the Canvas workspace.
+        if (document.querySelector('[data-canvas-workspace="true"]')) {
+          return;
+        }
         event.preventDefault();
         setTheme(resolvedTheme === "dark" ? "light" : "dark");
       }
