@@ -503,6 +503,19 @@ const DOCK_GROUPS: ReadonlyArray<{ label: string; tools: readonly CanvasToolId[]
 
 const INSERT_TOOLS: readonly CanvasToolId[] = ["image", "frame", "embeddable", "laser"];
 
+/* Pure sequential roving-tabindex map across all dock controls (no render-time counter mutation) */
+const DOCK_TOOL_ORDER: readonly string[] = [
+  ...DOCK_GROUPS.flatMap((g) => g.tools),
+  "insert",
+  "style",
+  "lock",
+];
+const DOCK_STOP_INDEX = new Map<string, number>(
+  DOCK_TOOL_ORDER.map((id, index) => [id, index]),
+);
+
+const emptySubscribe = () => () => {};
+
 const DEFAULT_STYLE_SNAPSHOT: CanvasSelectionStyleSnapshot = {
   hasSelection: false,
   kind: "shape",
@@ -595,8 +608,18 @@ function VaultCanvasEditorSession({
   });
   const stylePanelOpen = fullInspectorOpen;
   const [rovingIndex, setRovingIndex] = React.useState(0);
-  const [isApplePlatform, setIsApplePlatform] = React.useState(false);
-  const [hasNativeFocusgroup, setHasNativeFocusgroup] = React.useState(false);
+  const isApplePlatform = React.useSyncExternalStore(
+    emptySubscribe,
+    () =>
+      typeof navigator !== "undefined" &&
+      /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent),
+    () => false,
+  );
+  const hasNativeFocusgroup = React.useSyncExternalStore(
+    emptySubscribe,
+    () => typeof HTMLElement !== "undefined" && "focusGroup" in HTMLElement.prototype,
+    () => false,
+  );
 
   const canvasRegionId = React.useId();
   const toolbarRef = React.useRef<HTMLDivElement | null>(null);
@@ -614,10 +637,7 @@ function VaultCanvasEditorSession({
 
   React.useEffect(() => {
     fileTitleRef.current = file.title;
-    if (!editingTitle) {
-      setTitleDraft(file.title);
-    }
-  }, [file.title, editingTitle]);
+  }, [file.title]);
 
   React.useEffect(() => {
     if (editingTitle) {
@@ -628,15 +648,6 @@ function VaultCanvasEditorSession({
       }
     }
   }, [editingTitle]);
-
-  React.useEffect(() => {
-    if (typeof navigator !== "undefined") {
-      setIsApplePlatform(/mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent));
-    }
-    if (typeof HTMLElement !== "undefined" && "focusGroup" in HTMLElement.prototype) {
-      setHasNativeFocusgroup(true);
-    }
-  }, []);
 
   React.useEffect(() => {
     return () => {
@@ -678,8 +689,9 @@ function VaultCanvasEditorSession({
   );
 
   const totalConnections = outgoingLinks.length + backlinks.length;
-  const visibleTitle = getVisiblePageTitle(titleDraft || file.title);
-  const isUntitled = !file.title.trim() && !titleDraft.trim();
+  const activeTitle = editingTitle ? titleDraft : file.title;
+  const visibleTitle = getVisiblePageTitle(activeTitle);
+  const isUntitled = !activeTitle.trim();
   const currentFolderLabel = file.folder ? (file.folder.split("/").pop() ?? file.folder) : "Root";
   const editedLabel = React.useMemo(() => formatRelativeEdited(file.updatedAt), [file.updatedAt]);
   const modLabel = isApplePlatform ? "⌘" : "Ctrl+";
@@ -1054,9 +1066,6 @@ function VaultCanvasEditorSession({
   const handleConfirmMultiLinks = React.useCallback((selectedFiles: VaultFileRecord[]) => {
     insertLinksRef.current?.(selectedFiles);
   }, []);
-
-  // Precompute sequential roving tabindex positions across the slim dock
-  let nextStopIndex = 0;
 
   return (
     <div
@@ -1887,7 +1896,7 @@ function VaultCanvasEditorSession({
                   {group.tools.map((toolId) => {
                     const spec = TOOL_SPECS[toolId];
                     const isActive = activeTool.type === spec.id;
-                    const stopIdx = nextStopIndex++;
+                    const stopIdx = DOCK_STOP_INDEX.get(spec.id) ?? 0;
                     return (
                       <button
                         key={spec.id}
@@ -1921,22 +1930,19 @@ function VaultCanvasEditorSession({
 
             <div role="group" aria-label="Insert and style" className="inline-flex shrink-0 items-center gap-0.5">
               {/* Insert / extra tools (+) menu: Image, Frame, Web embed, Laser, Tool lock */}
-              {(() => {
-                const insertStopIdx = nextStopIndex++;
-                return (
-                  <DropdownMenu open={insertMenuOpen} onOpenChange={setInsertMenuOpen}>
-                    <DropdownMenuTrigger
-                      render={
-                        <button
-                          type="button"
-                          data-toolbar-item="insert"
-                          tabIndex={
-                            hasNativeFocusgroup
-                              ? undefined
-                              : rovingIndex === insertStopIdx
-                                ? 0
-                                : -1
-                          }
+              <DropdownMenu open={insertMenuOpen} onOpenChange={setInsertMenuOpen}>
+                <DropdownMenuTrigger
+                  render={
+                    <button
+                      type="button"
+                      data-toolbar-item="insert"
+                      tabIndex={
+                        hasNativeFocusgroup
+                          ? undefined
+                          : rovingIndex === (DOCK_STOP_INDEX.get("insert") ?? 0)
+                            ? 0
+                            : -1
+                      }
                           aria-haspopup="menu"
                           aria-expanded={insertMenuOpen}
                           aria-pressed={Boolean(activeInsertTool)}
@@ -2035,54 +2041,51 @@ function VaultCanvasEditorSession({
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
-                );
-              })()}
 
               {/* On-demand Style / Properties panel toggle */}
-              {(() => {
-                const styleStopIdx = nextStopIndex++;
-                return (
-                  <button
-                    type="button"
-                    data-toolbar-item="style"
-                    tabIndex={
-                      hasNativeFocusgroup ? undefined : rovingIndex === styleStopIdx ? 0 : -1
-                    }
-                    aria-pressed={propertyBarOpen}
-                    aria-label="Style and object options"
-                    title="Style & object options (stroke, fill, font, layers)"
-                    onClick={handleTogglePropertyBar}
-                    className="relative inline-flex min-h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-purple motion-safe:transition-colors [@media(hover:hover)]:hover:bg-accent/70 [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:aria-pressed:bg-primary [@media(hover:hover)]:aria-pressed:text-primary-foreground pointer-coarse:min-h-9 pointer-coarse:min-w-9 md:min-h-7 md:min-w-7"
-                  >
-                    <StyleTuneGlyph />
-                  </button>
-                );
-              })()}
+              <button
+                type="button"
+                data-toolbar-item="style"
+                tabIndex={
+                  hasNativeFocusgroup
+                    ? undefined
+                    : rovingIndex === (DOCK_STOP_INDEX.get("style") ?? 0)
+                      ? 0
+                      : -1
+                }
+                aria-pressed={propertyBarOpen}
+                aria-label="Style and object options"
+                title="Style & object options (stroke, fill, font, layers)"
+                onClick={handleTogglePropertyBar}
+                className="relative inline-flex min-h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-purple motion-safe:transition-colors [@media(hover:hover)]:hover:bg-accent/70 [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:aria-pressed:bg-primary [@media(hover:hover)]:aria-pressed:text-primary-foreground pointer-coarse:min-h-9 pointer-coarse:min-w-9 md:min-h-7 md:min-w-7"
+              >
+                <StyleTuneGlyph />
+              </button>
             </div>
 
             {/* Contextual lock indicator: only appears when Tool Lock (Q) is enabled */}
-            {activeTool.locked &&
-              (() => {
-                const lockStopIdx = nextStopIndex++;
-                return (
-                  <button
-                    type="button"
-                    data-toolbar-item="lock"
-                    tabIndex={
-                      hasNativeFocusgroup ? undefined : rovingIndex === lockStopIdx ? 0 : -1
-                    }
-                    aria-pressed="true"
-                    aria-label="Keep selected tool active after drawing (Q)"
-                    aria-keyshortcuts="Q"
-                    title="Tool locked — click or press Q to unlock"
-                    onClick={(event) => toggleToolLock({ focusCanvas: event.detail > 0 })}
-                    className="ml-0.5 inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full bg-brand-purple-soft px-2 text-[11px] font-medium text-brand-purple focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-purple motion-safe:transition-colors [@media(hover:hover)]:hover:bg-brand-purple/20 pointer-coarse:min-h-8"
-                  >
-                    <PikaIcon icon={LockCloseIcon} className="size-3" aria-hidden="true" />
-                    <span className="hidden sm:inline">Locked</span>
-                  </button>
-                );
-              })()}
+            {activeTool.locked && (
+              <button
+                type="button"
+                data-toolbar-item="lock"
+                tabIndex={
+                  hasNativeFocusgroup
+                    ? undefined
+                    : rovingIndex === (DOCK_STOP_INDEX.get("lock") ?? 0)
+                      ? 0
+                      : -1
+                }
+                aria-pressed="true"
+                aria-label="Keep selected tool active after drawing (Q)"
+                aria-keyshortcuts="Q"
+                title="Tool locked — click or press Q to unlock"
+                onClick={(event) => toggleToolLock({ focusCanvas: event.detail > 0 })}
+                className="ml-0.5 inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full bg-brand-purple-soft px-2 text-[11px] font-medium text-brand-purple focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-purple motion-safe:transition-colors [@media(hover:hover)]:hover:bg-brand-purple/20 pointer-coarse:min-h-8"
+              >
+                <PikaIcon icon={LockCloseIcon} className="size-3" aria-hidden="true" />
+                <span className="hidden sm:inline">Locked</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
