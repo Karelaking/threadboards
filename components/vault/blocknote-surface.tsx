@@ -58,6 +58,16 @@ const ModusChartBlockView = dynamic(
   },
 );
 
+const ModusCalendarBlockView = dynamic(
+  () => import("@/components/vault/modus-calendar-block").then((mod) => mod.ModusCalendarBlockView),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-80 w-full animate-pulse rounded-xl border border-border bg-surface" />
+    ),
+  },
+);
+
 const ModusCodeBlockView = dynamic(
   () => import("@/components/vault/modus-code-block").then((mod) => mod.ModusCodeBlockView),
   {
@@ -94,6 +104,12 @@ import {
   parseInlineExcalidrawJson,
   serializeInlineExcalidrawJson,
 } from "@/lib/modus-canvas";
+import {
+  createDefaultCalendarDoc,
+  type ModusCalendarView,
+  parseCalendarJson,
+  serializeCalendarJson,
+} from "@/lib/modus-calendar";
 import {
   createDefaultChartDoc,
   type ModusChartType,
@@ -459,6 +475,94 @@ const createModusChartBlock = createReactBlockSpec(
   },
 );
 
+const ShadcnCalendarBlockRenderer = React.memo(function ShadcnCalendarBlockRenderer({
+  block,
+  editor,
+}: {
+  block: { id: string; props: { calendarJson: string } };
+  editor: {
+    updateBlock: (
+      target: { id: string },
+      update: { type: "modusCalendar"; props: { calendarJson: string } },
+    ) => void;
+    removeBlocks: (targets: Array<{ id: string }>) => void;
+  };
+}) {
+  const hostCtx = React.useContext(InlineDbHostContext);
+  const blockId = block.id;
+  const handleChange = React.useCallback(
+    (nextCalendarJson: string) => {
+      editor.updateBlock(
+        { id: blockId },
+        {
+          type: "modusCalendar",
+          props: { calendarJson: nextCalendarJson },
+        },
+      );
+    },
+    [blockId, editor],
+  );
+  const handleRemove = React.useCallback(() => {
+    editor.removeBlocks([{ id: blockId }]);
+  }, [blockId, editor]);
+  return (
+    <ModusCalendarBlockView
+      calendarJson={block.props.calendarJson}
+      editable={hostCtx.editable}
+      onChange={handleChange}
+      onRemove={handleRemove}
+    />
+  );
+});
+
+const createModusCalendarBlock = createReactBlockSpec(
+  {
+    type: "modusCalendar" as const,
+    propSchema: {
+      calendarJson: { default: "" },
+    },
+    content: "none" as const,
+  },
+  {
+    render: (props) => (
+      <ShadcnCalendarBlockRenderer
+        block={props.block}
+        editor={
+          props.editor as unknown as {
+            updateBlock: (
+              target: { id: string },
+              update: { type: "modusCalendar"; props: { calendarJson: string } },
+            ) => void;
+            removeBlocks: (targets: Array<{ id: string }>) => void;
+          }
+        }
+      />
+    ),
+    parse: (element) => {
+      if (element.tagName === "PRE") {
+        const code = element.querySelector("code.language-modus-calendar");
+        if (code?.textContent) {
+          return { calendarJson: code.textContent.trim() };
+        }
+      }
+      if (element.hasAttribute("data-modus-calendar")) {
+        return { calendarJson: element.getAttribute("data-modus-calendar") ?? "" };
+      }
+      return undefined;
+    },
+    toExternalHTML: (props) => {
+      const json =
+        props.block.props.calendarJson ||
+        serializeCalendarJson(createDefaultCalendarDoc("dayGridMonth"));
+      return (
+        <pre>
+          <code className="language-modus-calendar">{json}</code>
+        </pre>
+      );
+    },
+  },
+);
+
 const createModusCodeBlock = createReactBlockSpec(
   {
     type: "modusCodeBlock" as const,
@@ -489,6 +593,7 @@ const createModusCodeBlock = createReactBlockSpec(
       if (
         codeEl.classList.contains("language-modus-db") ||
         codeEl.classList.contains("language-modus-chart") ||
+        codeEl.classList.contains("language-modus-calendar") ||
         codeEl.classList.contains("language-modus-bookmark")
       ) {
         return undefined;
@@ -942,6 +1047,7 @@ const modusBlockNoteSchema = BlockNoteSchema.create({
     ...defaultBlockSpecs,
     modusDatabase: createModusDatabaseBlock(),
     modusChart: createModusChartBlock(),
+    modusCalendar: createModusCalendarBlock(),
     modusCodeBlock: createModusCodeBlock(),
     modusBookmark: createModusBookmarkBlock(),
     modusExcalidraw: createModusExcalidrawBlock(),
@@ -977,6 +1083,10 @@ function buildUpgradedCodeBlock(language: string, raw: string) {
   if (language === "modus-chart") {
     const chartJson = serializeChartJson(parseChartJson(raw));
     return { type: "modusChart" as const, props: { chartJson } };
+  }
+  if (language === "modus-calendar") {
+    const calendarJson = serializeCalendarJson(parseCalendarJson(raw));
+    return { type: "modusCalendar" as const, props: { calendarJson } };
   }
   if (language === "modus-bookmark") {
     const bookmarkJson = serializeBookmarkJson(parseBookmarkJson(raw));
@@ -1171,6 +1281,8 @@ const SLASH_SHORT_TAGS: Record<string, string> = {
   "List view": "LS",
   "Feed view": "FD",
   "Calendar view": "CA",
+  Calendar: "CAL",
+  "Week calendar": "WK",
   "Timeline view": "TL",
   "Bar chart": "▮▮",
   "Horizontal bar": "≡",
@@ -1841,6 +1953,34 @@ export const BlockNoteSurface = React.memo(function BlockNoteSurface({
     [editor],
   );
 
+  const insertCalendarBlock = React.useCallback(
+    (defaultView: ModusCalendarView = "dayGridMonth", replaceCurrentEmpty = false) => {
+      const calendarJson = serializeCalendarJson(createDefaultCalendarDoc(defaultView));
+      const newBlock = {
+        type: "modusCalendar" as const,
+        props: { calendarJson },
+      };
+
+      const cursorBlock = editor.getTextCursorPosition().block;
+      if (
+        replaceCurrentEmpty &&
+        cursorBlock &&
+        extractPlainBlockText(cursorBlock.content).trim() === ""
+      ) {
+        editor.replaceBlocks([cursorBlock], [newBlock]);
+        return;
+      }
+
+      const anchor = cursorBlock ?? editor.document[editor.document.length - 1];
+      if (anchor) {
+        editor.insertBlocks([newBlock], anchor, "after");
+      } else {
+        editor.replaceBlocks(editor.document, [newBlock]);
+      }
+    },
+    [editor],
+  );
+
   const insertCodeBlock = React.useCallback(
     (language: string, body = "") => {
       const cursorBlock = editor.getTextCursorPosition().block;
@@ -2062,6 +2202,23 @@ export const BlockNoteSurface = React.memo(function BlockNoteSurface({
           aliases: ["bookmark", "web", "url", "link card"],
           group: "Media",
           onItemClick: () => insertLinkCardBlock("Bookmark"),
+        },
+      ];
+
+      const calendarItems: DefaultReactSuggestionItem[] = [
+        {
+          title: "Calendar",
+          subtext: "Standalone month calendar with events — no database needed",
+          aliases: ["calendar", "schedule", "events", "planner", "month", "agenda", "dates"],
+          group: "Calendar",
+          onItemClick: () => insertCalendarBlock("dayGridMonth", true),
+        },
+        {
+          title: "Week calendar",
+          subtext: "Standalone week time-grid planner inside this note",
+          aliases: ["week", "weekly", "calendar", "schedule", "planner", "time"],
+          group: "Calendar",
+          onItemClick: () => insertCalendarBlock("timeGridWeek", true),
         },
       ];
 
@@ -2430,6 +2587,7 @@ export const BlockNoteSurface = React.memo(function BlockNoteSurface({
         ...extraBasicItems,
         ...normalizedDefaults.filter((i) => i.group === "Media"),
         ...extraMediaItems,
+        ...calendarItems,
         ...chartItems,
         ...databaseItems,
         ...normalizedDefaults.filter((i) => i.group === "Advanced blocks"),

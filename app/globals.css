@@ -659,6 +659,13 @@
   > .bn-block-content[data-content-type="modusChart"]
   > :after,
 .modus-blocknote
+  .bn-block-content[data-content-type="modusCalendar"].ProseMirror-selectednode
+  > :after,
+.modus-blocknote
+  .ProseMirror-selectednode
+  > .bn-block-content[data-content-type="modusCalendar"]
+  > :after,
+.modus-blocknote
   .bn-block-content[data-content-type="modusDatabase"].ProseMirror-selectednode
   > :after,
 .modus-blocknote
@@ -690,6 +697,13 @@
   .ProseMirror-selectednode
   > .bn-block-content[data-content-type="modusChart"]
   [data-slot="chart-card"],
+.modus-blocknote
+  .bn-block-content[data-content-type="modusCalendar"].ProseMirror-selectednode
+  [data-slot="calendar-card"],
+.modus-blocknote
+  .ProseMirror-selectednode
+  > .bn-block-content[data-content-type="modusCalendar"]
+  [data-slot="calendar-card"],
 .modus-blocknote
   .bn-block-content[data-content-type="modusDatabase"].ProseMirror-selectednode
   [data-slot="database-card"],

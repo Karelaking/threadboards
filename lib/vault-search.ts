@@ -8,6 +8,7 @@ const CANVAS_BLOCK_RE =
   /```(?:modus-excalidraw|excalidraw-json|excalidraw)\s*\r?\n([\s\S]*?)\r?\n```/gi;
 const DB_BLOCK_RE = /```modus-db\s*\r?\n([\s\S]*?)\r?\n```/gi;
 const CHART_BLOCK_RE = /```modus-chart\s*\r?\n([\s\S]*?)\r?\n```/gi;
+const CALENDAR_BLOCK_RE = /```modus-calendar\s*\r?\n([\s\S]*?)\r?\n```/gi;
 const BOOKMARK_BLOCK_RE = /```modus-bookmark\s*\r?\n([\s\S]*?)\r?\n```/gi;
 const CODE_FENCE_RE = /```([a-z0-9_+-]*)\s*\r?\n([\s\S]*?)\r?\n```/gi;
 const INLINE_DATA_IMAGE_RE = /!\[([^\]]*)\]\(data:[^)]*\)/gi;
@@ -66,6 +67,7 @@ export type SnippetBlockKind =
   | "table"
   | "canvas"
   | "database"
+  | "calendar"
   | "chart"
   | "bookmark"
   | "tags";
@@ -243,6 +245,32 @@ function collectChartText(jsonText: string): string[] {
   return parts;
 }
 
+function collectCalendarText(jsonText: string): string[] {
+  if (jsonText.length > MAX_STRUCTURED_JSON_CHARS) return [];
+  const parsed = safeJsonParseObject(jsonText);
+  if (!parsed) return [];
+  const parts: string[] = [];
+  if (typeof parsed.title === "string" && parsed.title.trim()) {
+    parts.push(parsed.title.trim());
+  }
+  if (typeof parsed.description === "string" && parsed.description.trim()) {
+    parts.push(parsed.description.trim());
+  }
+  if (Array.isArray(parsed.events)) {
+    for (const rawEv of parsed.events) {
+      if (!rawEv || typeof rawEv !== "object" || Array.isArray(rawEv)) continue;
+      const ev = rawEv as Record<string, unknown>;
+      if (typeof ev.title === "string" && ev.title.trim()) {
+        parts.push(ev.title.trim());
+      }
+      if (typeof ev.notes === "string" && ev.notes.trim()) {
+        parts.push(ev.notes.trim());
+      }
+    }
+  }
+  return parts;
+}
+
 function collectBookmarkText(jsonText: string): string[] {
   if (jsonText.length > MAX_STRUCTURED_JSON_CHARS) return [];
   const parsed = safeJsonParseObject(jsonText);
@@ -397,6 +425,15 @@ function buildVisualLines(bodyRaw: string, filePath: string): ParsedVisualLine[]
     return makeSentinel(() => {
       if (items.length > 0) {
         pushStructured("chart", items.join(" · "), "Chart");
+      }
+    });
+  });
+
+  prepared = prepared.replace(CALENDAR_BLOCK_RE, (_m, jsonText: string) => {
+    const items = collectCalendarText(jsonText);
+    return makeSentinel(() => {
+      if (items.length > 0) {
+        pushStructured("calendar", items.join(" · "), "Calendar");
       }
     });
   });
@@ -903,6 +940,7 @@ export function findSearchSnippet(
     bestLine.kind === "code" ||
     bestLine.kind === "canvas" ||
     bestLine.kind === "database" ||
+    bestLine.kind === "calendar" ||
     bestLine.kind === "chart" ||
     bestLine.kind === "bookmark"
       ? [{ kind: bestLine.kind === "code" ? ("code" as const) : ("text" as const), text: bestLine.plainText }]

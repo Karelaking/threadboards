@@ -32,6 +32,7 @@ const BLOCK_TYPE_LABELS: Record<string, string> = {
   codeBlock: "Code",
   modusCodeBlock: "Code",
   modusChart: "Chart",
+  modusCalendar: "Calendar",
   quote: "Quote",
   table: "Table",
   divider: "Divider",
@@ -48,6 +49,7 @@ const RICH_BLOCK_TYPES = new Set([
   "codeBlock",
   "modusCodeBlock",
   "modusChart",
+  "modusCalendar",
   "table",
   "image",
   "video",
@@ -87,6 +89,8 @@ function readBlockMetadata(el: Element, index: number): TrackedBlock {
       preview = "Inline database";
     } else if (type === "modusChart") {
       preview = el.querySelector('[data-slot="card-title"]')?.textContent?.trim() || "Chart";
+    } else if (type === "modusCalendar") {
+      preview = el.querySelector('[data-slot="card-title"]')?.textContent?.trim() || "Calendar";
     } else if (type === "modusBookmark") {
       preview = el.querySelector("p")?.textContent?.trim() || "Bookmark";
     } else if (type === "modusLinkCard") {

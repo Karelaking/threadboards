@@ -1049,6 +1049,12 @@ function computeVaultFileStats(
       "$1{}\n$2",
     );
   }
+  if (contentForStats.includes("```modus-calendar")) {
+    contentForStats = contentForStats.replace(
+      /(```modus-calendar\s*\r?\n)[\s\S]*?(\r?\n```)/gi,
+      "$1{}\n$2",
+    );
+  }
   if (contentForStats.includes("```modus-excalidraw")) {
     contentForStats = contentForStats.replace(
       /(```modus-excalidraw\s*\r?\n)[\s\S]*?(\r?\n```)/gi,
