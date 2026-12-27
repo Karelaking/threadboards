@@ -30,7 +30,6 @@ import { Button } from "@/components/ui/button";
 import {
   Command,
   CommandDialog,
-  CommandEmpty,
   CommandGroup,
   CommandInput,
   CommandItem,
@@ -40,9 +39,18 @@ import {
 } from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { SearchSnippetPreview } from "@/components/vault/search-snippet-preview";
 import { isCanvasFilePath } from "@/lib/modus-canvas";
 import { isDatabaseFilePath } from "@/lib/modus-db";
 import type { VaultFileRecord, VaultRecentEntry } from "@/lib/modus-vault";
+import {
+  findSearchSnippet,
+  getFileSearchContent,
+  matchesAllTokens,
+  rankFileSearchMatch,
+  tokenizeSearchQuery,
+  type SearchSnippet,
+} from "@/lib/vault-search";
 import { sanitizeVaultUrl } from "@/lib/utils";
 
 const STORAGE_KEY = "threadboard:command-palette-prefs:v1";
@@ -421,25 +429,92 @@ export function VaultCommandPalette({
 
   const favoriteFiles = React.useMemo(() => files.filter((f) => f.pinned), [files]);
 
-  const filteredFiles = React.useMemo(() => {
+  const queryLower = query.trim().toLowerCase();
+  const searchTokens = React.useMemo(() => tokenizeSearchQuery(query), [query]);
+  const hasQuery = searchTokens.length > 0;
+
+  const filteredFileMatches = React.useMemo(() => {
+    let pool = files;
     if (filter === "actions") return [];
-    if (filter === "databases") return files.filter((f) => isDatabaseFilePath(f.path));
-    if (filter === "canvas") return files.filter((f) => isCanvasFilePath(f.path));
-    if (filter === "files") {
-      return files.filter((f) => !isDatabaseFilePath(f.path) && !isCanvasFilePath(f.path));
+    if (filter === "databases") pool = files.filter((f) => isDatabaseFilePath(f.path));
+    else if (filter === "canvas") pool = files.filter((f) => isCanvasFilePath(f.path));
+    else if (filter === "files") {
+      pool = files.filter((f) => !isDatabaseFilePath(f.path) && !isCanvasFilePath(f.path));
     }
-    return files;
-  }, [files, filter]);
+
+    if (!hasQuery) {
+      return pool.map((file) => ({ file, snippet: null as SearchSnippet | null, score: 0 }));
+    }
+
+    const matches: Array<{ file: VaultFileRecord; snippet: SearchSnippet | null; score: number }> =
+      [];
+    for (const file of pool) {
+      const canvas = isCanvasFilePath(file.path);
+      const database = isDatabaseFilePath(file.path);
+      const title = getDisplayTitle(file.title);
+      const folderLabel = file.folder || "Vault root";
+      const typeLabel = canvas ? "canvas" : database ? "database" : "";
+      const extracted = getFileSearchContent(file);
+
+      const res = rankFileSearchMatch(
+        {
+          title,
+          folder: folderLabel,
+          typeLabel,
+          bodyText: extracted.bodyText,
+          metaText: extracted.metaText,
+          pinned: file.pinned,
+        },
+        queryLower,
+        searchTokens,
+      );
+      if (!res.matched) continue;
+
+      const snippet = res.snippetSource
+        ? findSearchSnippet(extracted, query, searchTokens, res.snippetSource)
+        : null;
+      matches.push({ file, snippet, score: res.score });
+    }
+
+    matches.sort((a, b) => b.score - a.score);
+    return matches;
+  }, [files, filter, hasQuery, query, queryLower, searchTokens]);
 
   const commandsById = React.useMemo(() => new Map(commands.map((c) => [c.id, c])), [commands]);
+
+  const matchesCommand = React.useCallback(
+    (cmd: BuiltinCommand) => {
+      if (!hasQuery) return true;
+      return matchesAllTokens(`${cmd.label} ${cmd.keywords}`.toLowerCase(), searchTokens);
+    },
+    [hasQuery, searchTokens],
+  );
 
   const pinnedCommands = React.useMemo(
     () =>
       prefs.pinnedActionIds
         .map((id) => commandsById.get(id))
-        .filter((c): c is BuiltinCommand => Boolean(c)),
-    [commandsById, prefs.pinnedActionIds],
+        .filter((c): c is BuiltinCommand => Boolean(c))
+        .filter(matchesCommand),
+    [commandsById, matchesCommand, prefs.pinnedActionIds],
   );
+
+  const actionCommands = React.useMemo(
+    () => commands.filter((c) => c.group === "actions" && matchesCommand(c)),
+    [commands, matchesCommand],
+  );
+
+  const navCommands = React.useMemo(
+    () => commands.filter((c) => c.group === "navigation" && matchesCommand(c)),
+    [commands, matchesCommand],
+  );
+
+  const filteredCustomLinks = React.useMemo(() => {
+    if (!hasQuery) return prefs.customLinks;
+    return prefs.customLinks.filter((link) =>
+      matchesAllTokens(`${link.label} ${link.url}`.toLowerCase(), searchTokens),
+    );
+  }, [hasQuery, prefs.customLinks, searchTokens]);
 
   const togglePinnedAction = (id: string) => {
     updatePrefs((prev) => ({
@@ -493,39 +568,48 @@ export function VaultCommandPalette({
     setLinkError(null);
   };
 
-  const renderFileItem = (file: VaultFileRecord, keyPrefix: string) => {
+  const renderFileItem = (
+    file: VaultFileRecord,
+    keyPrefix: string,
+    snippet: SearchSnippet | null = null,
+  ) => {
     const canvas = isCanvasFilePath(file.path);
     const database = isDatabaseFilePath(file.path);
     return (
       <CommandItem
         key={`${keyPrefix}:${file.path}`}
-        value={`${keyPrefix} ${getDisplayTitle(file.title)} ${file.folder || "Vault root"} ${
-          canvas ? "canvas" : database ? "database" : "page"
-        }`}
+        value={`${keyPrefix}:${file.path}`}
+        hideIndicator
+        className={cn(snippet && "items-start py-2")}
         onSelect={() => runAndClose(() => onOpenNote(file.path))}
       >
-        {renderFileGlyph(file)}
-        <span
-          className={cn(
-            "min-w-0 flex-1 truncate font-medium",
-            !file.title.trim() && "text-muted-foreground",
-          )}
-        >
-          {getDisplayTitle(file.title)}
-        </span>
-        {canvas && (
-          <span className="shrink-0 rounded bg-brand-purple-soft px-1.5 py-0.5 font-mono text-[10px] text-brand-purple">
-            Canvas
-          </span>
-        )}
-        {database && (
-          <span className="shrink-0 rounded bg-brand-purple-soft px-1.5 py-0.5 font-mono text-[10px] text-brand-purple">
-            Database
-          </span>
-        )}
-        <span className="shrink-0 text-[11px] text-muted-foreground">
-          {file.folder || "Vault root"}
-        </span>
+        <span className={cn("shrink-0", snippet && "mt-0.5")}>{renderFileGlyph(file)}</span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate font-medium",
+                !file.title.trim() && "text-muted-foreground",
+              )}
+            >
+              {getDisplayTitle(file.title)}
+            </span>
+            {canvas && (
+              <span className="shrink-0 rounded bg-brand-purple-soft px-1.5 py-0.5 font-mono text-[11px] leading-tight text-brand-purple">
+                Canvas
+              </span>
+            )}
+            {database && (
+              <span className="shrink-0 rounded bg-brand-purple-soft px-1.5 py-0.5 font-mono text-[11px] leading-tight text-brand-purple">
+                Database
+              </span>
+            )}
+            <span className="shrink-0 text-[11px] text-muted-foreground">
+              {file.folder || "Vault root"}
+            </span>
+          </div>
+          {snippet && <SearchSnippetPreview snippet={snippet} />}
+        </div>
       </CommandItem>
     );
   };
@@ -535,7 +619,7 @@ export function VaultCommandPalette({
     return (
       <CommandItem
         key={`${keyPrefix}:${cmd.id}`}
-        value={`${keyPrefix} ${cmd.label} ${cmd.keywords}`}
+        value={`${keyPrefix}:${cmd.id}`}
         onSelect={() => runAndClose(cmd.run)}
       >
         <PikaIcon icon={cmd.icon} className="size-4 text-muted-foreground" aria-hidden="true" />
@@ -552,12 +636,126 @@ export function VaultCommandPalette({
     );
   };
 
-  const visibleSections = prefs.sectionOrder.filter((id) => {
-    if (prefs.hiddenSections.includes(id)) return false;
-    if (filter === "actions")
-      return id === "pinned" || id === "actions" || id === "navigation" || id === "custom";
-    if (filter !== "all") return id === "files";
-    return true;
+  const visibleSections = React.useMemo(() => {
+    const base = prefs.sectionOrder.filter((id) => {
+      if (prefs.hiddenSections.includes(id)) return false;
+      if (filter === "actions")
+        return id === "pinned" || id === "actions" || id === "navigation" || id === "custom";
+      if (filter !== "all") return id === "files";
+      return true;
+    });
+    // When actively searching across All, show matching files above secondary actions/navigation.
+    if (hasQuery && filter === "all" && base.includes("files")) {
+      const priority: PaletteSectionId[] = ["pinned", "files"];
+      return [
+        ...priority.filter((id) => base.includes(id)),
+        ...base.filter((id) => !priority.includes(id)),
+      ];
+    }
+    return base;
+  }, [filter, hasQuery, prefs.hiddenSections, prefs.sectionOrder]);
+
+  const renderedSections = visibleSections.flatMap((sectionId) => {
+    if (sectionId === "pinned") {
+      if (pinnedCommands.length === 0) return [];
+      return [
+        {
+          id: sectionId,
+          heading: "Pinned",
+          content: pinnedCommands.map((cmd) => renderCommandItem(cmd, "pinned")),
+        },
+      ];
+    }
+    if (sectionId === "actions") {
+      if (actionCommands.length === 0) return [];
+      return [
+        {
+          id: sectionId,
+          heading: "Quick actions",
+          content: actionCommands.map((cmd) => renderCommandItem(cmd, "action")),
+        },
+      ];
+    }
+    if (sectionId === "recent") {
+      if (recentFiles.length === 0 || hasQuery) return [];
+      return [
+        {
+          id: sectionId,
+          heading: "Recent",
+          content: recentFiles.map((file) => renderFileItem(file, "recent")),
+        },
+      ];
+    }
+    if (sectionId === "favorites") {
+      if (favoriteFiles.length === 0 || hasQuery) return [];
+      return [
+        {
+          id: sectionId,
+          heading: "Favorites",
+          content: favoriteFiles.map((file) => renderFileItem(file, "fav")),
+        },
+      ];
+    }
+    if (sectionId === "navigation") {
+      if (navCommands.length === 0) return [];
+      return [
+        {
+          id: sectionId,
+          heading: "Navigation",
+          content: navCommands.map((cmd) => renderCommandItem(cmd, "nav")),
+        },
+      ];
+    }
+    if (sectionId === "custom") {
+      if (filteredCustomLinks.length === 0) return [];
+      return [
+        {
+          id: sectionId,
+          heading: "Custom shortcuts",
+          content: filteredCustomLinks.map((link) => (
+            <CommandItem
+              key={link.id}
+              value={`custom:${link.id}`}
+              onSelect={() =>
+                runAndClose(() => {
+                  window.open(link.url, "_blank", "noopener,noreferrer");
+                })
+              }
+            >
+              <PikaIcon
+                icon={LinkChainHorizontalIcon}
+                className="size-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 flex-1 truncate">{link.label}</span>
+              <span className="max-w-36 shrink-0 truncate font-mono text-[11px] text-muted-foreground">
+                {link.url.replace(/^https?:\/\//, "")}
+              </span>
+            </CommandItem>
+          )),
+        },
+      ];
+    }
+    if (sectionId === "files") {
+      if (filteredFileMatches.length === 0) return [];
+      return [
+        {
+          id: sectionId,
+          heading:
+            filter === "databases"
+              ? "Databases"
+              : filter === "canvas"
+                ? "Canvases"
+                : filter === "files"
+                  ? "Pages"
+                  : "Vault files",
+          content: filteredFileMatches.map(({ file, snippet }) =>
+            renderFileItem(file, "file", snippet),
+          ),
+        },
+      ];
+    }
+    return [];
   });
 
   const handleOpenChange = (next: boolean) => {
@@ -576,7 +774,7 @@ export function VaultCommandPalette({
       onOpenChange={handleOpenChange}
       title="Command Palette"
       description="Search pages, databases, canvases, and run custom workspace actions."
-      className="top-[12vh] flex max-h-[76dvh] w-[calc(100%-1.5rem)] flex-col sm:max-w-lg"
+      className="top-[12vh] flex max-h-[76dvh] w-[calc(100%-1.5rem)] flex-col sm:max-w-xl"
     >
       {customizing ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -771,11 +969,11 @@ export function VaultCommandPalette({
           </div>
         </div>
       ) : (
-        <Command loop className="min-h-0 flex-1">
+        <Command loop shouldFilter={false} className="min-h-0 flex-1">
           <CommandInput
             value={query}
             onValueChange={setQuery}
-            placeholder="Search pages, databases, canvases, or commands…"
+            placeholder="Search pages, note content, databases, or commands…"
           />
 
           <div className="flex items-center gap-1 overflow-x-auto border-b border-border/60 px-2 py-1.5">
@@ -801,119 +999,18 @@ export function VaultCommandPalette({
           </div>
 
           <CommandList className="min-h-0 max-h-none flex-1 overflow-y-auto">
-            <CommandEmpty>No matching files or commands found.</CommandEmpty>
-            {visibleSections.map((sectionId, idx) => {
-              const addSep = idx > 0;
-              if (sectionId === "pinned") {
-                if (pinnedCommands.length === 0) return null;
-                return (
-                  <React.Fragment key={sectionId}>
-                    {addSep && <CommandSeparator />}
-                    <CommandGroup heading="Pinned">
-                      {pinnedCommands.map((cmd) => renderCommandItem(cmd, "pinned"))}
-                    </CommandGroup>
-                  </React.Fragment>
-                );
-              }
-              if (sectionId === "actions") {
-                const actionItems = commands.filter((c) => c.group === "actions");
-                if (actionItems.length === 0) return null;
-                return (
-                  <React.Fragment key={sectionId}>
-                    {addSep && <CommandSeparator />}
-                    <CommandGroup heading="Quick actions">
-                      {actionItems.map((cmd) => renderCommandItem(cmd, "action"))}
-                    </CommandGroup>
-                  </React.Fragment>
-                );
-              }
-              if (sectionId === "recent") {
-                if (recentFiles.length === 0 || query.trim().length > 0) return null;
-                return (
-                  <React.Fragment key={sectionId}>
-                    {addSep && <CommandSeparator />}
-                    <CommandGroup heading="Recent">
-                      {recentFiles.map((file) => renderFileItem(file, "recent"))}
-                    </CommandGroup>
-                  </React.Fragment>
-                );
-              }
-              if (sectionId === "favorites") {
-                if (favoriteFiles.length === 0 || query.trim().length > 0) return null;
-                return (
-                  <React.Fragment key={sectionId}>
-                    {addSep && <CommandSeparator />}
-                    <CommandGroup heading="Favorites">
-                      {favoriteFiles.map((file) => renderFileItem(file, "fav"))}
-                    </CommandGroup>
-                  </React.Fragment>
-                );
-              }
-              if (sectionId === "navigation") {
-                const navItems = commands.filter((c) => c.group === "navigation");
-                return (
-                  <React.Fragment key={sectionId}>
-                    {addSep && <CommandSeparator />}
-                    <CommandGroup heading="Navigation">
-                      {navItems.map((cmd) => renderCommandItem(cmd, "nav"))}
-                    </CommandGroup>
-                  </React.Fragment>
-                );
-              }
-              if (sectionId === "custom") {
-                if (prefs.customLinks.length === 0) return null;
-                return (
-                  <React.Fragment key={sectionId}>
-                    {addSep && <CommandSeparator />}
-                    <CommandGroup heading="Custom shortcuts">
-                      {prefs.customLinks.map((link) => (
-                        <CommandItem
-                          key={link.id}
-                          value={`custom ${link.label} ${link.url}`}
-                          onSelect={() =>
-                            runAndClose(() => {
-                              window.open(link.url, "_blank", "noopener,noreferrer");
-                            })
-                          }
-                        >
-                          <PikaIcon
-                            icon={LinkChainHorizontalIcon}
-                            className="size-4 text-muted-foreground"
-                            aria-hidden="true"
-                          />
-                          <span className="min-w-0 flex-1 truncate">{link.label}</span>
-                          <span className="max-w-36 shrink-0 truncate font-mono text-[10px] text-muted-foreground">
-                            {link.url.replace(/^https?:\/\//, "")}
-                          </span>
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  </React.Fragment>
-                );
-              }
-              if (sectionId === "files") {
-                if (filteredFiles.length === 0) return null;
-                return (
-                  <React.Fragment key={sectionId}>
-                    {addSep && <CommandSeparator />}
-                    <CommandGroup
-                      heading={
-                        filter === "databases"
-                          ? "Databases"
-                          : filter === "canvas"
-                            ? "Canvases"
-                            : filter === "files"
-                              ? "Pages"
-                              : "Vault files"
-                      }
-                    >
-                      {filteredFiles.map((file) => renderFileItem(file, "file"))}
-                    </CommandGroup>
-                  </React.Fragment>
-                );
-              }
-              return null;
-            })}
+            {renderedSections.length === 0 ? (
+              <div className="py-8 text-center text-sm text-muted-foreground">
+                No matching files, note content, or commands found.
+              </div>
+            ) : (
+              renderedSections.map((section, idx) => (
+                <React.Fragment key={section.id}>
+                  {idx > 0 && <CommandSeparator />}
+                  <CommandGroup heading={section.heading}>{section.content}</CommandGroup>
+                </React.Fragment>
+              ))
+            )}
           </CommandList>
 
           <div className="flex items-center justify-between gap-2 border-t border-border/70 px-2.5 py-1.5 text-[11px] text-muted-foreground">

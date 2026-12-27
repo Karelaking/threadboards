@@ -41,10 +41,18 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { VaultPageGlyph } from "@/components/vault/page-customization";
+import { SearchSnippetPreview } from "@/components/vault/search-snippet-preview";
 import { isCanvasFilePath } from "@/lib/modus-canvas";
 import { isDatabaseFilePath } from "@/lib/modus-db";
 import { getVisiblePageTitle } from "@/lib/modus-routes";
 import type { VaultFileRecord, VaultRecentEntry } from "@/lib/modus-vault";
+import {
+  findSearchSnippet,
+  getFileSearchContent,
+  rankFileSearchMatch,
+  tokenizeSearchQuery,
+  type SearchSnippet,
+} from "@/lib/vault-search";
 
 export type LibraryTab = "recents" | "favorites" | "private" | `folder:${string}`;
 export type LibrarySortKey = "visited" | "edited" | "title" | "location";
@@ -177,32 +185,58 @@ export function VaultLibraryView({
   const quickFolders = React.useMemo(() => folders.slice(0, 3), [folders]);
 
   const filteredRows = React.useMemo(() => {
-    const q = querySearch.trim().toLowerCase();
+    const searchTokens = tokenizeSearchQuery(querySearch);
+    const hasSearch = searchTokens.length > 0;
 
-    const list = enrichedFiles.filter((file) => {
-      if (activeTab === "favorites" && !file.pinned) return false;
-      if (activeTab === "private" && file.folder !== "") return false;
+    const list: Array<(typeof enrichedFiles)[number] & { snippet: SearchSnippet | null }> = [];
+    for (const file of enrichedFiles) {
+      if (activeTab === "favorites" && !file.pinned) continue;
+      if (activeTab === "private" && file.folder !== "") continue;
       if (activeTab.startsWith("folder:")) {
         const targetFolder = activeTab.slice("folder:".length);
         if (file.folder !== targetFolder && !file.folder.startsWith(`${targetFolder}/`)) {
-          return false;
+          continue;
         }
       }
 
-      if (folderScope === "PRIVATE" && file.folder !== "") return false;
+      if (folderScope === "PRIVATE" && file.folder !== "") continue;
       if (folderScope !== "ALL" && folderScope !== "PRIVATE") {
         if (file.folder !== folderScope && !file.folder.startsWith(`${folderScope}/`)) {
-          return false;
+          continue;
         }
       }
 
-      if (!q) return true;
-      return (
-        file.title.toLowerCase().includes(q) ||
-        file.locationLabel.toLowerCase().includes(q) ||
-        file.content.toLowerCase().includes(q)
+      if (!hasSearch) {
+        list.push({ ...file, snippet: null });
+        continue;
+      }
+
+      const extracted = getFileSearchContent(file);
+      const typeLabel = isCanvasFilePath(file.path)
+        ? "canvas"
+        : isDatabaseFilePath(file.path)
+          ? "database"
+          : "";
+      const queryLower = querySearch.trim().toLowerCase();
+      const res = rankFileSearchMatch(
+        {
+          title: file.title,
+          folder: file.locationLabel,
+          typeLabel,
+          bodyText: extracted.bodyText,
+          metaText: extracted.metaText,
+          pinned: file.pinned,
+        },
+        queryLower,
+        searchTokens,
       );
-    });
+      if (!res.matched) continue;
+
+      const snippet = res.snippetSource
+        ? findSearchSnippet(extracted, querySearch, searchTokens, res.snippetSource)
+        : null;
+      list.push({ ...file, snippet });
+    }
 
     const factor = sortDir === "ascending" ? 1 : -1;
     list.sort((a, b) => {
@@ -327,12 +361,12 @@ export function VaultLibraryView({
                   </span>
                   <div className="flex items-center gap-1.5">
                     {isCanvasFilePath(file.path) && (
-                      <span className="rounded bg-brand-purple-soft px-1.5 py-0.5 font-mono text-[10px] font-medium text-brand-purple">
+                      <span className="rounded bg-brand-purple-soft px-1.5 py-0.5 font-mono text-[11px] leading-tight font-medium text-brand-purple">
                         Canvas
                       </span>
                     )}
                     {isDatabaseFilePath(file.path) && (
-                      <span className="rounded bg-brand-purple-soft px-1.5 py-0.5 font-mono text-[10px] font-medium text-brand-purple">
+                      <span className="rounded bg-brand-purple-soft px-1.5 py-0.5 font-mono text-[11px] leading-tight font-medium text-brand-purple">
                         Database
                       </span>
                     )}
@@ -576,7 +610,7 @@ export function VaultLibraryView({
           </div>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-border/70 bg-card/60">
-            <table className="w-full min-w-160 border-separate border-spacing-0 text-left text-sm">
+            <table className="w-full min-w-160 table-fixed border-separate border-spacing-0 text-left text-sm">
               <caption className="sr-only">
                 {mode === "home" ? " Home pages library" : " Vault pages library"}. Select a column
                 header to sort. Showing {filteredRows.length} of {enrichedFiles.length} pages.
@@ -588,7 +622,7 @@ export function VaultLibraryView({
                     aria-sort={
                       sortKey === "title" ? sortDir : sortKey === "visited" ? "none" : "none"
                     }
-                    className="w-[38%] min-w-56 font-medium"
+                    className="w-[42%] min-w-56 font-medium"
                   >
                     <button
                       type="button"
@@ -614,7 +648,7 @@ export function VaultLibraryView({
                   <th
                     scope="col"
                     aria-sort={sortKey === "location" ? sortDir : "none"}
-                    className="w-[20%] min-w-32 font-medium"
+                    className="w-[18%] min-w-28 font-medium"
                   >
                     <button
                       type="button"
@@ -640,7 +674,7 @@ export function VaultLibraryView({
                   <th
                     scope="col"
                     aria-sort={sortKey === "edited" ? sortDir : "none"}
-                    className="w-[19%] min-w-32 font-medium"
+                    className="w-[17%] min-w-28 font-medium"
                   >
                     <button
                       type="button"
@@ -662,7 +696,7 @@ export function VaultLibraryView({
                   <th
                     scope="col"
                     aria-sort={sortKey === "visited" ? sortDir : "none"}
-                    className="w-[17%] min-w-32 font-medium"
+                    className="w-[15%] min-w-28 font-medium"
                   >
                     <button
                       type="button"
@@ -698,54 +732,61 @@ export function VaultLibraryView({
                       <button
                         type="button"
                         onClick={() => onOpenNote(file.path)}
-                        className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded py-0.5 text-left focus-visible:outline-2 focus-visible:outline-brand-purple focus-visible:-outline-offset-2 pointer-coarse:min-h-10"
+                        className={`flex w-full min-w-0 cursor-pointer gap-2.5 rounded py-0.5 text-left focus-visible:outline-2 focus-visible:outline-brand-purple focus-visible:-outline-offset-2 pointer-coarse:min-h-10 ${
+                          file.snippet ? "items-start" : "items-center"
+                        }`}
                       >
-                        <VaultPageGlyph
-                          icon={file.icon}
-                          className="size-4 text-sm"
-                          fallback={
-                            <PikaIcon
-                              icon={
-                                isCanvasFilePath(file.path)
-                                  ? LayerThreeIcon
-                                  : isDatabaseFilePath(file.path)
-                                    ? DatabaseIcon
-                                    : file.pinned
-                                      ? StarIcon
-                                      : File02Icon
-                              }
-                              className={`size-4 shrink-0 ${
-                                isCanvasFilePath(file.path) ||
-                                isDatabaseFilePath(file.path) ||
-                                file.pinned
-                                  ? "text-brand-purple"
-                                  : "text-muted-foreground group-hover:text-foreground"
-                              }`}
-                              aria-hidden="true"
-                            />
-                          }
-                        />
-                        <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate font-medium text-foreground group-hover:text-brand-purple">
-                            {getVisiblePageTitle(file.title)}
-                          </span>
+                        <span className={file.snippet ? "mt-0.5 shrink-0" : "shrink-0"}>
+                          <VaultPageGlyph
+                            icon={file.icon}
+                            className="size-4 text-sm"
+                            fallback={
+                              <PikaIcon
+                                icon={
+                                  isCanvasFilePath(file.path)
+                                    ? LayerThreeIcon
+                                    : isDatabaseFilePath(file.path)
+                                      ? DatabaseIcon
+                                      : file.pinned
+                                        ? StarIcon
+                                        : File02Icon
+                                }
+                                className={`size-4 shrink-0 ${
+                                  isCanvasFilePath(file.path) ||
+                                  isDatabaseFilePath(file.path) ||
+                                  file.pinned
+                                    ? "text-brand-purple"
+                                    : "text-muted-foreground group-hover:text-foreground"
+                                }`}
+                                aria-hidden="true"
+                              />
+                            }
+                          />
                         </span>
-                        <span
-                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                            isCanvasFilePath(file.path) || isDatabaseFilePath(file.path)
-                              ? "bg-brand-purple-soft font-mono text-brand-purple"
-                              : file.pinned
-                                ? "bg-warning/15 text-warning-foreground"
-                                : "bg-surface text-muted-foreground"
-                          }`}
-                        >
-                          {isCanvasFilePath(file.path)
-                            ? "Canvas"
-                            : isDatabaseFilePath(file.path)
-                              ? "Database"
-                              : file.pinned
-                                ? "Pinned"
-                                : "Markdown"}
+                        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span className="min-w-0 flex-1 truncate font-medium text-foreground group-hover:text-brand-purple">
+                              {getVisiblePageTitle(file.title)}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] leading-tight font-medium ${
+                                isCanvasFilePath(file.path) || isDatabaseFilePath(file.path)
+                                  ? "bg-brand-purple-soft font-mono text-brand-purple"
+                                  : file.pinned
+                                    ? "bg-warning/15 text-warning-foreground"
+                                    : "bg-surface text-muted-foreground"
+                              }`}
+                            >
+                              {isCanvasFilePath(file.path)
+                                ? "Canvas"
+                                : isDatabaseFilePath(file.path)
+                                  ? "Database"
+                                  : file.pinned
+                                    ? "Pinned"
+                                    : "Markdown"}
+                            </span>
+                          </span>
+                          {file.snippet && <SearchSnippetPreview snippet={file.snippet} />}
                         </span>
                       </button>
                     </td>
