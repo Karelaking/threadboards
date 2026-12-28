@@ -37,6 +37,8 @@ import {
 } from "@/lib/modus-bookmark";
 import { buildCitationHref, parseCitationHref } from "@/lib/modus-citation";
 import { buildCommentHref, createCommentThreadId, parseCommentHref } from "@/lib/modus-comments";
+import { formatObsidianDate } from "@/lib/modus-date-formats";
+import { ObsidianDatePickerDialog } from "@/components/vault/obsidian-date-picker-dialog";
 
 const DatabaseWorkspace = dynamic(
   () => import("@/components/vault/database-workspace").then((mod) => mod.DatabaseWorkspace),
@@ -1308,6 +1310,10 @@ const SLASH_SHORT_TAGS: Record<string, string> = {
   "Code - HTML": "HT",
   "Mention a page": "@",
   "Date or reminder": "DT",
+  "Today (daily note)": "📅",
+  "Now (date & time)": "🕒",
+  "Reminder line (@date)": "@",
+  "Due date (Tasks)": "📅",
   Emoji: "☺",
   "Inline equation": "√x",
   "Inline citation": "CIT",
@@ -1560,6 +1566,7 @@ export const BlockNoteSurface = React.memo(function BlockNoteSurface({
   const lastLoadedRevisionRef = React.useRef<number>(-1);
   const lastBodyRef = React.useRef<string>(markdownBody);
   const [parseWarning, setParseWarning] = React.useState(false);
+  const [datePickerNowMs, setDatePickerNowMs] = React.useState<number | null>(null);
 
   const markUserInteracted = React.useCallback(() => {
     userInteractedRef.current = true;
@@ -2439,11 +2446,73 @@ export const BlockNoteSurface = React.memo(function BlockNoteSurface({
         },
         {
           title: "Date or reminder",
-          aliases: ["date", "today", "reminder", "time"],
+          aliases: [
+            "date",
+            "date format",
+            "reminder",
+            "time",
+            "obsidian",
+            "tomorrow",
+            "natural date",
+          ],
+          group: "Inline",
+          onItemClick: () => setDatePickerNowMs(Date.now()),
+        },
+        {
+          title: "Today (daily note)",
+          aliases: ["today", "daily note", "iso date"],
           group: "Inline",
           onItemClick: () => {
-            const iso = new Date().toISOString().slice(0, 10);
-            editor.insertInlineContent([{ type: "text", text: `${iso} `, styles: {} }]);
+            editor.insertInlineContent([
+              {
+                type: "text",
+                text: `${formatObsidianDate(new Date(), "YYYY-MM-DD")} `,
+                styles: {},
+              },
+            ]);
+          },
+        },
+        {
+          title: "Now (date & time)",
+          aliases: ["now", "datetime", "timestamp"],
+          group: "Inline",
+          onItemClick: () => {
+            editor.insertInlineContent([
+              {
+                type: "text",
+                text: `${formatObsidianDate(new Date(), "YYYY-MM-DD HH:mm")} `,
+                styles: {},
+              },
+            ]);
+          },
+        },
+        {
+          title: "Reminder line (@date)",
+          aliases: ["reminder line", "alert", "at"],
+          group: "Inline",
+          onItemClick: () => {
+            const now = new Date();
+            editor.insertInlineContent([
+              {
+                type: "text",
+                text: `@${formatObsidianDate(now, "YYYY-MM-DD")} 18:00 `,
+                styles: {},
+              },
+            ]);
+          },
+        },
+        {
+          title: "Due date (Tasks)",
+          aliases: ["due", "deadline", "tasks", "todo"],
+          group: "Inline",
+          onItemClick: () => {
+            editor.insertInlineContent([
+              {
+                type: "text",
+                text: `📅 ${formatObsidianDate(new Date(), "YYYY-MM-DD")}`,
+                styles: {},
+              },
+            ]);
           },
         },
         {
@@ -2757,6 +2826,15 @@ export const BlockNoteSurface = React.memo(function BlockNoteSurface({
             suggestionMenuComponent={ModusSlashMenu}
           />
         </BlockNoteView>
+        <ObsidianDatePickerDialog
+          open={datePickerNowMs !== null}
+          nowMs={datePickerNowMs ?? 0}
+          onOpenChange={(next) => setDatePickerNowMs(next ? Date.now() : null)}
+          onInsert={(text) => {
+            editor.focus();
+            editor.insertInlineContent([{ type: "text", text, styles: {} }]);
+          }}
+        />
       </div>
     </InlineDbHostContext.Provider>
   );
