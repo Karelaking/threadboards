@@ -5,6 +5,7 @@
 //! tracking, and full non-truncated Patience + Myers diffs.
 
 pub mod crypto;
+pub mod db_engine;
 pub mod diff;
 pub mod error;
 pub mod fs_ops;
@@ -13,6 +14,11 @@ pub mod model;
 pub mod store;
 pub mod watcher;
 
+pub use db_engine::{
+    db_eval_formula_batch, db_parse_csv, db_query_view, DbCalcResult, DbColCalcRequest,
+    DbCsvParseResult, DbFilterNode, DbFormulaBatchRequest, DbFormulaBatchResponse, DbGroupBucket,
+    DbQueryRequest, DbQueryResponse, DbRowInput, DbSortRule,
+};
 pub use diff::{
     compute_text_diff, DiffHunk, DiffLine, DiffLineKind, DiffWordSegment, TextDiffResult,
 };

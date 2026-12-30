@@ -36,6 +36,9 @@ pub fn run() {
             tvcs_commands::vault_list_folders_native,
             tvcs_commands::vault_watch_start,
             tvcs_commands::vault_watch_stop,
+            tvcs_commands::db_query_view_native,
+            tvcs_commands::db_eval_formula_batch_native,
+            tvcs_commands::db_parse_csv_native,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Threadboard");

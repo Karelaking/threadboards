@@ -2,12 +2,14 @@ use std::sync::Mutex;
 
 use tauri::{AppHandle, Emitter, State};
 use tvcs::{
-    compute_text_diff, vault_create_file, vault_delete_entry, vault_list_folders,
-    vault_read_file, vault_read_files_batch, vault_rename_move, vault_write_file,
-    FileLinksResult, FileVersionEntry, GcReport, IndexSearchHit, IndexStats, IndexSyncReport,
-    IndexedFileMeta, SnapshotRecord, SnapshotTrigger, StoreStats, TagCount, TextDiffResult,
-    TvcsOptions, TvcsStore, VaultFileReadResult, VaultGraphSnapshot, VaultIndex, VaultWatcher,
-    VaultWatcherOptions, VaultWriteOptions, VaultWriteResult, VerifyReport,
+    compute_text_diff, db_eval_formula_batch, db_parse_csv, db_query_view, vault_create_file,
+    vault_delete_entry, vault_list_folders, vault_read_file, vault_read_files_batch,
+    vault_rename_move, vault_write_file, DbCsvParseResult, DbFormulaBatchRequest,
+    DbFormulaBatchResponse, DbQueryRequest, DbQueryResponse, FileLinksResult, FileVersionEntry,
+    GcReport, IndexSearchHit, IndexStats, IndexSyncReport, IndexedFileMeta, SnapshotRecord,
+    SnapshotTrigger, StoreStats, TagCount, TextDiffResult, TvcsOptions, TvcsStore,
+    VaultFileReadResult, VaultGraphSnapshot, VaultIndex, VaultWatcher, VaultWatcherOptions,
+    VaultWriteOptions, VaultWriteResult, VerifyReport,
 };
 
 #[derive(Default)]
@@ -435,4 +437,27 @@ pub async fn vault_watch_stop(state: State<'_, WatcherState>) -> Result<(), Stri
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
     let _ = guard.take();
     Ok(())
+}
+
+#[tauri::command]
+pub async fn db_query_view_native(req: DbQueryRequest) -> Result<DbQueryResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || db_query_view(&req))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn db_eval_formula_batch_native(
+    req: DbFormulaBatchRequest,
+) -> Result<DbFormulaBatchResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || db_eval_formula_batch(&req))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn db_parse_csv_native(input: String) -> Result<DbCsvParseResult, String> {
+    tauri::async_runtime::spawn_blocking(move || db_parse_csv(&input))
+        .await
+        .map_err(|e| e.to_string())
 }
