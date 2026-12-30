@@ -294,7 +294,7 @@ function splitFrontmatter(rawMarkdown: string): { metaText: string; bodyRaw: str
   const metaText = normalizeWhitespace(
     yaml
       .replace(/\b(?:modus[-_]type|excalidraw-plugin)\s*:\s*[^\r\n]+/gi, " ")
-      .replace(/[\[\]{},"']/g, " "),
+      .replace(/[[\]{},"']/g, " "),
   );
   return { metaText, bodyRaw: rawMarkdown.slice(match[0].length) };
 }
@@ -388,7 +388,7 @@ function buildVisualLines(bodyRaw: string, filePath: string): ParsedVisualLine[]
   const makeSentinel = (fn: () => void) => {
     const idx = sentinelEntries.length;
     sentinelEntries.push(fn);
-    return `\n\u0000BLOCK_${idx}\u0000\n`;
+    return `\n@@TB_BLOCK_${idx}@@\n`;
   };
 
   let prepared = bodyRaw;
@@ -460,7 +460,7 @@ function buildVisualLines(bodyRaw: string, filePath: string): ParsedVisualLine[]
   const isCanvas = isCanvasFilePath(filePath);
 
   for (const rawRow of rawRows) {
-    const sentinelMatch = rawRow.trim().match(/^\u0000BLOCK_(\d+)\u0000$/);
+    const sentinelMatch = rawRow.trim().match(/^@@TB_BLOCK_(\d+)@@$/);
     if (sentinelMatch) {
       pendingCalloutBadge = null;
       const fn = sentinelEntries[Number(sentinelMatch[1])];
@@ -563,7 +563,7 @@ function buildVisualLines(bodyRaw: string, filePath: string): ParsedVisualLine[]
     if (decodedRow.replace(/\[\[[^\]]*\]\]/g, "").includes("|")) {
       const cells = decodedRow
         .replace(/^\||\|$/g, "")
-        .split(/\|(?![^\[]*\]\])/)
+        .split(/\|(?![^[]*\]\])/)
         .map((c) => c.trim())
         .filter(Boolean);
       if (cells.length >= 2) {

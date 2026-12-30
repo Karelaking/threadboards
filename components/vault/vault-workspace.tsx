@@ -551,6 +551,7 @@ export function VaultWorkspace({
   const saveStateRef = React.useRef(saveState);
   const vaultStatusRef = React.useRef(vaultState.status);
   const filesRef = React.useRef(vaultState.files);
+  const displayedEditorPathRef = React.useRef<string | null>(null);
   const newFolderInputRef = React.useRef<HTMLInputElement | null>(null);
   const renamePathInputRef = React.useRef<HTMLInputElement | null>(null);
   const deleteNoteCancelRef = React.useRef<HTMLButtonElement | null>(null);
@@ -820,7 +821,6 @@ export function VaultWorkspace({
     () => activeFile ?? (routeMode === "canvas" ? (canvasFiles[0] ?? null) : null),
     [activeFile, routeMode, canvasFiles],
   );
-  const displayedEditorPathRef = React.useRef<string | null>(null);
   const confirmBeforeDeleteRef = React.useRef(globalConfig.confirmBeforeDelete);
   const [liveIconOverride, setLiveIconOverride] = React.useState<{
     path: string;

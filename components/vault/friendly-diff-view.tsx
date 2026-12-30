@@ -101,7 +101,7 @@ function parseVisualLine(raw: string): ParsedVisualLine {
   if (trimmed.replace(/\[\[[^\]]*\]\]/g, "").includes("|")) {
     const cells = trimmed
       .replace(/^\||\|$/g, "")
-      .split(/\|(?![^\[]*\]\])/)
+      .split(/\|(?![^[]*\]\])/)
       .map((c) => c.trim())
       .filter(Boolean);
     if (cells.length >= 2) {

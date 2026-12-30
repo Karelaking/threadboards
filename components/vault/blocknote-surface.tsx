@@ -2674,6 +2674,7 @@ export const BlockNoteSurface = React.memo(function BlockNoteSurface({
     [
       currentFilePath,
       editor,
+      insertCalendarBlock,
       insertChartBlock,
       insertCodeBlock,
       insertColumnsScaffold,
