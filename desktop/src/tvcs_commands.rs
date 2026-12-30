@@ -1,6 +1,7 @@
 use tvcs::{
-    FileVersionEntry, GcReport, SnapshotRecord, SnapshotTrigger, StoreStats, TextDiffResult,
-    TvcsOptions, TvcsStore,
+    compute_text_diff, FileLinksResult, FileVersionEntry, GcReport, IndexSearchHit, IndexStats,
+    IndexSyncReport, IndexedFileMeta, SnapshotRecord, SnapshotTrigger, StoreStats, TagCount,
+    TextDiffResult, TvcsOptions, TvcsStore, VaultGraphSnapshot, VaultIndex, VerifyReport,
 };
 
 fn open_store(root: &str, encrypt: Option<bool>) -> Result<TvcsStore, String> {
@@ -119,6 +120,13 @@ pub async fn tvcs_diff_blobs(
 }
 
 #[tauri::command]
+pub async fn tvcs_diff_texts(before: String, after: String) -> Result<TextDiffResult, String> {
+    tauri::async_runtime::spawn_blocking(move || compute_text_diff(&before, &after))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn tvcs_restore_file(
     root: String,
     rel_path: String,
@@ -183,6 +191,115 @@ pub async fn tvcs_stats(root: String, encrypt: Option<bool>) -> Result<StoreStat
     tauri::async_runtime::spawn_blocking(move || {
         let store = open_store(&root, encrypt)?;
         store.stats().map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn tvcs_verify(root: String, encrypt: Option<bool>) -> Result<VerifyReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = open_store(&root, encrypt)?;
+        store.verify().map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_index_sync(root: String) -> Result<IndexSyncReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let index = VaultIndex::open(&root).map_err(|e| e.to_string())?;
+        index.sync_all().map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_index_update_file(
+    root: String,
+    rel_path: String,
+) -> Result<Option<IndexedFileMeta>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let index = VaultIndex::open(&root).map_err(|e| e.to_string())?;
+        index.update_file(&rel_path).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_index_remove_file(root: String, rel_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let index = VaultIndex::open(&root).map_err(|e| e.to_string())?;
+        index.remove_file(&rel_path).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_index_manifest(root: String) -> Result<Vec<IndexedFileMeta>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let index = VaultIndex::open(&root).map_err(|e| e.to_string())?;
+        index.manifest().map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_index_search(
+    root: String,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<IndexSearchHit>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let index = VaultIndex::open(&root).map_err(|e| e.to_string())?;
+        index
+            .search(&query, limit.unwrap_or(40))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_index_links(root: String, rel_path: String) -> Result<FileLinksResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let index = VaultIndex::open(&root).map_err(|e| e.to_string())?;
+        index.links_for(&rel_path).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_index_graph(root: String) -> Result<VaultGraphSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let index = VaultIndex::open(&root).map_err(|e| e.to_string())?;
+        index.graph().map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_index_tags(root: String) -> Result<Vec<TagCount>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let index = VaultIndex::open(&root).map_err(|e| e.to_string())?;
+        index.tags().map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_index_stats(root: String) -> Result<IndexStats, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let index = VaultIndex::open(&root).map_err(|e| e.to_string())?;
+        index.stats().map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?

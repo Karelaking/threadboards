@@ -2,26 +2,26 @@ import * as React from "react";
 import dynamic from "next/dynamic";
 import type { Metadata } from "next";
 
-import { FloatingNavbar } from "@/components/floating-navbar";
-import { SiteFooter } from "@/components/site-footer";
+import { FloatingNavbar } from "@/components/marketing/floating-navbar";
+import { SiteFooter } from "@/components/marketing/site-footer";
 import {
   ClosingCtaButton,
   CtaUnderlineWord,
   HeroCtaWithPlanes,
   HeroWordDoodle,
   HeroWorkspaceIllustration,
-} from "@/components/notion-visuals";
+} from "@/components/marketing/notion-visuals";
 import {
   Accordion,
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import { FeatureChromaGrid, type FeatureItem } from "@/components/feature-chroma-grid";
-import { UseCasesScrolly, type UseCaseItem } from "@/components/use-cases-scrolly";
+import { FeatureChromaGrid, type FeatureItem } from "@/components/marketing/feature-chroma-grid";
+import { UseCasesScrolly, type UseCaseItem } from "@/components/marketing/use-cases-scrolly";
 
 const WorkflowShowcase = dynamic(() =>
-  import("@/components/workflow-showcase").then((mod) => mod.WorkflowShowcase),
+  import("@/components/marketing/workflow-showcase").then((mod) => mod.WorkflowShowcase),
 );
 
 export const instant = false;

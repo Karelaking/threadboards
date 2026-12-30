@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import { isTauriRuntime } from "@/lib/platform";
+import type { DiffLine as TextDiffLine, TextDiffResult } from "@/lib/text-diff";
 
 export type TvcsTrigger = "auto" | "manual" | "restore" | "undo";
 
@@ -33,11 +34,17 @@ export interface TvcsFileVersionEntry {
   renamed_from: string | null;
 }
 
+export interface TvcsDiffWordSegment {
+  kind: "equal" | "add" | "remove";
+  text: string;
+}
+
 export interface TvcsDiffLine {
   kind: "equal" | "add" | "remove";
   text: string;
   old_line: number | null;
   new_line: number | null;
+  word_segments?: TvcsDiffWordSegment[];
 }
 
 export interface TvcsDiffHunk {
@@ -66,6 +73,14 @@ export interface TvcsStats {
   latest_files: number;
   latest_raw_bytes: number;
   encrypted: boolean;
+}
+
+export interface TvcsVerifyReport {
+  total_snapshots: number;
+  checked_objects: number;
+  missing_objects: string[];
+  corrupt_objects: string[];
+  healthy: boolean;
 }
 
 export function isTvcsNativeAvailable(): boolean {
@@ -128,6 +143,40 @@ export async function tvcsDiffBlobs(
   return invoke<TvcsDiffResult>("tvcs_diff_blobs", { root, oldHash, newHash, encrypt });
 }
 
+export async function tvcsDiffTexts(before: string, after: string): Promise<TvcsDiffResult> {
+  return invoke<TvcsDiffResult>("tvcs_diff_texts", { before, after });
+}
+
+/** Converts a Rust `TvcsDiffResult` into the UI's `TextDiffResult` shape. */
+export function convertTvcsDiffToTextDiff(result: TvcsDiffResult): TextDiffResult {
+  const hunks = result.hunks.map((hunk) => ({
+    header: hunk.header,
+    lines: hunk.lines.map(
+      (line): TextDiffLine => ({
+        type: line.kind,
+        text: line.text,
+        oldLine: line.old_line,
+        newLine: line.new_line,
+        ...(line.word_segments
+          ? {
+              wordSegments: line.word_segments.map((seg) => ({
+                type: seg.kind,
+                text: seg.text,
+              })),
+            }
+          : {}),
+      }),
+    ),
+  }));
+  return {
+    hunks,
+    lines: hunks.flatMap((h) => h.lines),
+    additions: result.additions,
+    deletions: result.deletions,
+    truncated: result.truncated,
+  };
+}
+
 export async function tvcsRestoreFile(
   root: string,
   relPath: string,
@@ -163,4 +212,8 @@ export async function tvcsGc(
 
 export async function tvcsStats(root: string, encrypt = true): Promise<TvcsStats> {
   return invoke<TvcsStats>("tvcs_stats", { root, encrypt });
+}
+
+export async function tvcsVerify(root: string, encrypt = true): Promise<TvcsVerifyReport> {
+  return invoke<TvcsVerifyReport>("tvcs_verify", { root, encrypt });
 }

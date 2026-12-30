@@ -9,8 +9,8 @@ use crate::diff::{compute_text_diff, TextDiffResult};
 use crate::error::{TvcsError, TvcsResult};
 use crate::model::{
     FileChange, FileVersionEntry, GcReport, SnapshotRecord, SnapshotTrigger, StatCache,
-    StatCacheEntry, StoreStats, TreeEntry, TreeEntryKind, TreeObject, OBJECT_KIND_BLOB,
-    OBJECT_KIND_SNAPSHOT, OBJECT_KIND_TREE,
+    StatCacheEntry, StoreStats, TreeEntry, TreeEntryKind, TreeObject, VerifyReport,
+    OBJECT_KIND_BLOB, OBJECT_KIND_SNAPSHOT, OBJECT_KIND_TREE,
 };
 
 const STORE_REL_DIR: &str = ".threadboard/tvcs";
@@ -513,6 +513,80 @@ impl TvcsStore {
             latest_files: latest.map(|s| s.file_count).unwrap_or(0),
             latest_raw_bytes: latest.map(|s| s.total_bytes).unwrap_or(0),
             encrypted: self.cipher.is_some(),
+        })
+    }
+
+    /// Read-only integrity audit over every snapshot, tree, and blob object.
+    ///
+    /// Never modifies or deletes any user file or history object.
+    pub fn verify(&self) -> TvcsResult<VerifyReport> {
+        let snapshots = self.load_snapshots()?;
+        let mut missing_objects: Vec<String> = Vec::new();
+        let mut corrupt_objects: Vec<String> = Vec::new();
+        let mut checked_objects = 0usize;
+
+        let mut blob_hashes: HashSet<String> = HashSet::new();
+        let mut tree_stack: Vec<String> = Vec::new();
+        for snap in &snapshots {
+            blob_hashes.insert(snap.id.clone());
+            tree_stack.push(snap.tree_hash.clone());
+        }
+
+        let mut visited_trees: HashSet<String> = HashSet::new();
+        while let Some(tree_hash) = tree_stack.pop() {
+            if !visited_trees.insert(tree_hash.clone()) {
+                continue;
+            }
+            checked_objects += 1;
+            let tree = match self.get_tree(&tree_hash) {
+                Ok(t) => t,
+                Err(TvcsError::NotFound(_)) => {
+                    missing_objects.push(tree_hash);
+                    continue;
+                }
+                Err(_) => {
+                    corrupt_objects.push(tree_hash);
+                    continue;
+                }
+            };
+            for entry in tree.entries {
+                match entry.kind {
+                    TreeEntryKind::File => {
+                        blob_hashes.insert(entry.hash);
+                    }
+                    TreeEntryKind::Dir => tree_stack.push(entry.hash),
+                }
+            }
+        }
+
+        for hash in blob_hashes {
+            if visited_trees.contains(&hash) {
+                continue;
+            }
+            checked_objects += 1;
+            match self.object_path(&hash) {
+                Ok(path) if !path.exists() => missing_objects.push(hash),
+                Ok(_) => {
+                    if self.get_object(&hash).is_err() {
+                        corrupt_objects.push(hash);
+                    }
+                }
+                Err(_) => corrupt_objects.push(hash),
+            }
+        }
+
+        missing_objects.sort();
+        missing_objects.dedup();
+        corrupt_objects.sort();
+        corrupt_objects.dedup();
+        let healthy = missing_objects.is_empty() && corrupt_objects.is_empty();
+
+        Ok(VerifyReport {
+            total_snapshots: snapshots.len(),
+            checked_objects,
+            missing_objects,
+            corrupt_objects,
+            healthy,
         })
     }
 

@@ -121,3 +121,12 @@ pub struct GcReport {
     pub deleted_objects: usize,
     pub reclaimed_bytes: u64,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerifyReport {
+    pub total_snapshots: usize,
+    pub checked_objects: usize,
+    pub missing_objects: Vec<String>,
+    pub corrupt_objects: Vec<String>,
+    pub healthy: bool,
+}

@@ -27,6 +27,11 @@ import { generatePageId, isPageIdFileName } from "@/lib/modus-routes";
 import { publishVaultSyncEvent } from "@/lib/vault-sync-channel";
 import { isTvcsNativeAvailable, tvcsCapture, tvcsCaptureFile } from "@/lib/tvcs-native";
 import {
+  isVaultIndexNativeAvailable,
+  vaultIndexSync,
+  vaultIndexUpdateFile,
+} from "@/lib/vault-index-native";
+import {
   clearNodeHistory,
   deleteNodeVersion as deleteEncryptedNodeVersion,
   forceAddNodeVersion,
@@ -2848,6 +2853,11 @@ export async function saveVaultFile(
         // Non-fatal: background Rust tvcs capture must never block saving.
       });
     }
+    if (canWriteDisk && savedMeta && absVaultPath && isVaultIndexNativeAvailable()) {
+      void vaultIndexUpdateFile(absVaultPath, clean).catch(() => {
+        // Non-fatal: background Rust index update must never block saving.
+      });
+    }
 
     const updatedCache = await mutateBrowserCache(activeVaultId, (existing) => {
       if (!existing || !updatedConfig) return null;
@@ -3131,6 +3141,11 @@ export async function applyRemoteVaultChange(change: {
   if (absVaultPath && isTvcsNativeAvailable()) {
     void tvcsCaptureFile(absVaultPath, safePath).catch(() => {
       // Non-fatal: background Rust tvcs capture must never block P2P sync.
+    });
+  }
+  if (absVaultPath && isVaultIndexNativeAvailable()) {
+    void vaultIndexUpdateFile(absVaultPath, safePath).catch(() => {
+      // Non-fatal: background Rust index update must never block P2P sync.
     });
   }
   publishVaultSyncEvent({
@@ -3916,7 +3931,7 @@ export const HISTORY_DISPLAY_DIR = ".threadboard/history";
 
 const ABSOLUTE_OS_PATH_RE = /^([a-zA-Z]:[\\/]|\/)/;
 
-function getAbsoluteVaultPath(): string | null {
+export function getAbsoluteVaultPath(): string | null {
   const candidate = (runtime?.cachedConfig?.vaultPath || runtime?.vaultPath || "").trim();
   return ABSOLUTE_OS_PATH_RE.test(candidate) ? candidate : null;
 }
@@ -3931,6 +3946,11 @@ export function ensureVersionMaintenance(): void {
   if (absVaultPath && isTvcsNativeAvailable()) {
     void tvcsCapture(absVaultPath).catch(() => {
       // Non-fatal: native tvcs startup capture runs silently in background.
+    });
+  }
+  if (absVaultPath && isVaultIndexNativeAvailable()) {
+    void vaultIndexSync(absVaultPath).catch(() => {
+      // Non-fatal: native Rust index sync runs silently in background.
     });
   }
   const ctx = getVersionManagerContext();

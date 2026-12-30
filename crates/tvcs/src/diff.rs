@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 const MYERS_MAX_COMBINED_LINES: usize = 2000;
 const MYERS_MAX_EDIT_DISTANCE: usize = 600;
+const MAX_WORD_TOKENS: usize = 300;
 const HUNK_CONTEXT: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,11 +16,19 @@ pub enum DiffLineKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffWordSegment {
+    pub kind: DiffLineKind,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiffLine {
     pub kind: DiffLineKind,
     pub text: String,
     pub old_line: Option<usize>,
     pub new_line: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub word_segments: Option<Vec<DiffWordSegment>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,6 +278,154 @@ fn format_range(start: usize, count: usize) -> String {
     }
 }
 
+fn tokenize_line(line: &str) -> Vec<&str> {
+    let mut tokens: Vec<&str> = Vec::new();
+    let bytes = line.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let ch = line[i..].chars().next().unwrap();
+        let ch_len = ch.len_utf8();
+        if ch.is_whitespace() {
+            let start = i;
+            i += ch_len;
+            while i < bytes.len() {
+                let next = line[i..].chars().next().unwrap();
+                if !next.is_whitespace() {
+                    break;
+                }
+                i += next.len_utf8();
+            }
+            tokens.push(&line[start..i]);
+        } else if ch.is_ascii_alphanumeric() || ch == '_' {
+            let start = i;
+            i += ch_len;
+            while i < bytes.len() {
+                let next = line[i..].chars().next().unwrap();
+                if !(next.is_ascii_alphanumeric() || next == '_') {
+                    break;
+                }
+                i += next.len_utf8();
+            }
+            tokens.push(&line[start..i]);
+        } else {
+            tokens.push(&line[i..i + ch_len]);
+            i += ch_len;
+        }
+    }
+    tokens
+}
+
+fn push_word_segment(segments: &mut Vec<DiffWordSegment>, kind: DiffLineKind, text: &str) {
+    if let Some(last) = segments.last_mut() {
+        if last.kind == kind {
+            last.text.push_str(text);
+            return;
+        }
+    }
+    segments.push(DiffWordSegment {
+        kind,
+        text: text.to_string(),
+    });
+}
+
+fn compute_word_segments(
+    before: &str,
+    after: &str,
+    wanted: DiffLineKind,
+) -> Option<Vec<DiffWordSegment>> {
+    let a = tokenize_line(before);
+    let b = tokenize_line(after);
+    if a.len() > MAX_WORD_TOKENS || b.len() > MAX_WORD_TOKENS || before == after {
+        return None;
+    }
+
+    let n = a.len();
+    let m = b.len();
+    let stride = m + 1;
+    let mut table = vec![0u16; (n + 1) * stride];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            table[i * stride + j] = if a[i] == b[j] {
+                table[(i + 1) * stride + (j + 1)] + 1
+            } else {
+                table[(i + 1) * stride + j].max(table[i * stride + (j + 1)])
+            };
+        }
+    }
+
+    let mut segments: Vec<DiffWordSegment> = Vec::new();
+    let mut i = 0usize;
+    let mut j = 0usize;
+    while i < n && j < m {
+        if a[i] == b[j] {
+            push_word_segment(&mut segments, DiffLineKind::Equal, b[j]);
+            i += 1;
+            j += 1;
+        } else if table[(i + 1) * stride + j] >= table[i * stride + (j + 1)] {
+            if wanted == DiffLineKind::Remove {
+                push_word_segment(&mut segments, DiffLineKind::Remove, a[i]);
+            }
+            i += 1;
+        } else {
+            if wanted == DiffLineKind::Add {
+                push_word_segment(&mut segments, DiffLineKind::Add, b[j]);
+            }
+            j += 1;
+        }
+    }
+    while i < n {
+        if wanted == DiffLineKind::Remove {
+            push_word_segment(&mut segments, DiffLineKind::Remove, a[i]);
+        }
+        i += 1;
+    }
+    while j < m {
+        if wanted == DiffLineKind::Add {
+            push_word_segment(&mut segments, DiffLineKind::Add, b[j]);
+        }
+        j += 1;
+    }
+
+    if segments.is_empty() {
+        None
+    } else {
+        Some(segments)
+    }
+}
+
+fn attach_word_segments(lines: &mut [DiffLine]) {
+    let mut i = 0usize;
+    while i < lines.len() {
+        if lines[i].kind != DiffLineKind::Remove {
+            i += 1;
+            continue;
+        }
+        let del_start = i;
+        while i < lines.len() && lines[i].kind == DiffLineKind::Remove {
+            i += 1;
+        }
+        let del_end = i;
+        let add_start = i;
+        while i < lines.len() && lines[i].kind == DiffLineKind::Add {
+            i += 1;
+        }
+        let add_end = i;
+        if add_end == add_start {
+            continue;
+        }
+
+        let pairs = (del_end - del_start).min(add_end - add_start);
+        for p in 0..pairs {
+            let rem_text = lines[del_start + p].text.clone();
+            let add_text = lines[add_start + p].text.clone();
+            lines[del_start + p].word_segments =
+                compute_word_segments(&rem_text, &add_text, DiffLineKind::Remove);
+            lines[add_start + p].word_segments =
+                compute_word_segments(&rem_text, &add_text, DiffLineKind::Add);
+        }
+    }
+}
+
 /// Computes a full, non-truncated unified diff between two UTF-8 texts.
 pub fn compute_text_diff(before: &str, after: &str) -> TextDiffResult {
     let norm_before = before.replace("\r\n", "\n");
@@ -295,6 +452,7 @@ pub fn compute_text_diff(before: &str, after: &str) -> TextDiffResult {
                     text: a.get(ia).copied().unwrap_or("").to_string(),
                     old_line: Some(old_line),
                     new_line: Some(new_line),
+                    word_segments: None,
                 });
                 old_line += 1;
                 new_line += 1;
@@ -307,6 +465,7 @@ pub fn compute_text_diff(before: &str, after: &str) -> TextDiffResult {
                     text: a.get(ia).copied().unwrap_or("").to_string(),
                     old_line: Some(old_line),
                     new_line: None,
+                    word_segments: None,
                 });
                 old_line += 1;
                 deletions += 1;
@@ -318,6 +477,7 @@ pub fn compute_text_diff(before: &str, after: &str) -> TextDiffResult {
                     text: b.get(ib).copied().unwrap_or("").to_string(),
                     old_line: None,
                     new_line: Some(new_line),
+                    word_segments: None,
                 });
                 new_line += 1;
                 additions += 1;
@@ -325,6 +485,8 @@ pub fn compute_text_diff(before: &str, after: &str) -> TextDiffResult {
             }
         }
     }
+
+    attach_word_segments(&mut lines);
 
     let change_indices: Vec<usize> = lines
         .iter()
@@ -370,5 +532,44 @@ pub fn compute_text_diff(before: &str, after: &str) -> TextDiffResult {
         additions,
         deletions,
         truncated: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn word_segments_highlight_modified_tokens() {
+        let res = compute_text_diff(
+            "Launch the beta product on Monday",
+            "Launch the final product on Friday",
+        );
+        assert_eq!(res.hunks.len(), 1);
+        let lines = &res.hunks[0].lines;
+        let rem = lines.iter().find(|l| l.kind == DiffLineKind::Remove).unwrap();
+        let add = lines.iter().find(|l| l.kind == DiffLineKind::Add).unwrap();
+        let rem_segs = rem.word_segments.as_ref().expect("removed word segments");
+        let add_segs = add.word_segments.as_ref().expect("added word segments");
+        assert!(rem_segs
+            .iter()
+            .any(|s| s.kind == DiffLineKind::Remove && s.text == "beta"));
+        assert!(rem_segs
+            .iter()
+            .any(|s| s.kind == DiffLineKind::Remove && s.text == "Monday"));
+        assert!(add_segs
+            .iter()
+            .any(|s| s.kind == DiffLineKind::Add && s.text == "final"));
+        assert!(add_segs
+            .iter()
+            .any(|s| s.kind == DiffLineKind::Add && s.text == "Friday"));
+        assert_eq!(
+            rem_segs.iter().map(|s| s.text.as_str()).collect::<String>(),
+            rem.text
+        );
+        assert_eq!(
+            add_segs.iter().map(|s| s.text.as_str()).collect::<String>(),
+            add.text
+        );
     }
 }

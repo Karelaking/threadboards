@@ -7,14 +7,21 @@
 pub mod crypto;
 pub mod diff;
 pub mod error;
+pub mod index;
 pub mod model;
 pub mod store;
 
-pub use diff::{compute_text_diff, DiffHunk, DiffLine, DiffLineKind, TextDiffResult};
+pub use diff::{
+    compute_text_diff, DiffHunk, DiffLine, DiffLineKind, DiffWordSegment, TextDiffResult,
+};
 pub use error::{TvcsError, TvcsResult};
+pub use index::{
+    FileLinksResult, GraphEdge, IndexSearchHit, IndexStats, IndexSyncReport, IndexedFileKind,
+    IndexedFileMeta, TagCount, VaultGraphSnapshot, VaultIndex,
+};
 pub use model::{
     FileChange, FileVersionEntry, GcReport, SnapshotRecord, SnapshotTrigger, StoreStats,
-    TreeEntry, TreeEntryKind, TreeObject,
+    TreeEntry, TreeEntryKind, TreeObject, VerifyReport,
 };
 pub use store::{TvcsOptions, TvcsStore};
 

@@ -174,8 +174,8 @@ try {
     const appEntryPage = `import * as React from "react";
 import type { Metadata } from "next";
 
-import { VaultWorkspaceSkeleton } from "@/components/vault/vault-skeleton";
-import { VaultWorkspace } from "@/components/vault/vault-workspace";
+import { VaultWorkspaceSkeleton } from "@/components/workspace/vault-skeleton";
+import { VaultWorkspace } from "@/components/workspace/vault-workspace";
 
 export const metadata: Metadata = {
   title: "Threadboard — Local Markdown Vault & Block Workspace",

@@ -2,7 +2,7 @@ use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use tvcs::{DiffLineKind, FileChange, SnapshotTrigger, TvcsOptions, TvcsStore};
+use tvcs::{DiffLineKind, FileChange, SnapshotTrigger, TvcsOptions, TvcsStore, VaultIndex};
 
 fn print_help() {
     println!(
@@ -17,7 +17,12 @@ USAGE:
   tvcs restore <snapshot-or-blob> [file] [--root DIR]
   tvcs undo [--root DIR]
   tvcs gc [--keep-days N] [--max-snapshots N] [--root DIR]
-  tvcs stats [--root DIR]"
+  tvcs stats [--root DIR]
+  tvcs verify [--root DIR]
+  tvcs index [--root DIR]
+  tvcs search <query> [--limit N] [--root DIR]
+  tvcs links <file> [--root DIR]
+  tvcs tags [--root DIR]"
     );
 }
 
@@ -216,6 +221,77 @@ fn run() -> Result<(), String> {
                 st.latest_raw_bytes,
                 st.encrypted
             );
+        }
+        "verify" => {
+            let report = store.verify().map_err(|e| e.to_string())?;
+            println!(
+                "healthy={} snapshots={} checked_objects={} missing={} corrupt={}",
+                report.healthy,
+                report.total_snapshots,
+                report.checked_objects,
+                report.missing_objects.len(),
+                report.corrupt_objects.len()
+            );
+            if !report.healthy {
+                return Err("Store integrity issues detected; user files were not modified.".into());
+            }
+        }
+        "index" => {
+            let index = VaultIndex::open(&root).map_err(|e| e.to_string())?;
+            let report = index.sync_all().map_err(|e| e.to_string())?;
+            let stats = index.stats().map_err(|e| e.to_string())?;
+            println!(
+                "Indexed {} files ({} updated, {} unchanged, {} removed) | terms={} links={} tags={} size={}B",
+                report.total_files,
+                report.indexed,
+                report.skipped_unchanged,
+                report.removed,
+                stats.terms,
+                stats.links,
+                stats.tags,
+                stats.total_index_bytes
+            );
+        }
+        "search" => {
+            if args.is_empty() {
+                return Err("Usage: tvcs search <query> [--limit N]".into());
+            }
+            let limit = take_flag(&mut args, "--limit")
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(20);
+            let query = args.join(" ");
+            let index = VaultIndex::open(&root).map_err(|e| e.to_string())?;
+            let _ = index.sync_all().map_err(|e| e.to_string())?;
+            let hits = index.search(&query, limit).map_err(|e| e.to_string())?;
+            for hit in hits {
+                println!("[{}] {} ({})", hit.score, hit.title, hit.path);
+                if let Some(excerpt) = hit.excerpt {
+                    println!("  {excerpt}");
+                }
+            }
+        }
+        "links" => {
+            let Some(rel) = args.first() else {
+                return Err("Usage: tvcs links <file>".into());
+            };
+            let index = VaultIndex::open(&root).map_err(|e| e.to_string())?;
+            let _ = index.sync_all().map_err(|e| e.to_string())?;
+            let result = index.links_for(rel).map_err(|e| e.to_string())?;
+            println!("Outgoing ({}):", result.outgoing.len());
+            for item in result.outgoing {
+                println!("  -> {item}");
+            }
+            println!("Backlinks ({}):", result.backlinks.len());
+            for item in result.backlinks {
+                println!("  <- {item}");
+            }
+        }
+        "tags" => {
+            let index = VaultIndex::open(&root).map_err(|e| e.to_string())?;
+            let _ = index.sync_all().map_err(|e| e.to_string())?;
+            for entry in index.tags().map_err(|e| e.to_string())? {
+                println!("#{} ({})", entry.tag, entry.count);
+            }
         }
         other => {
             return Err(format!("Unknown command '{other}'. Run 'tvcs --help'."));

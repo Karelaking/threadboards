@@ -10,11 +10,22 @@ pub fn run() {
             tvcs_commands::tvcs_file_history,
             tvcs_commands::tvcs_read_blob,
             tvcs_commands::tvcs_diff_blobs,
+            tvcs_commands::tvcs_diff_texts,
             tvcs_commands::tvcs_restore_file,
             tvcs_commands::tvcs_restore_snapshot,
             tvcs_commands::tvcs_undo,
             tvcs_commands::tvcs_gc,
             tvcs_commands::tvcs_stats,
+            tvcs_commands::tvcs_verify,
+            tvcs_commands::vault_index_sync,
+            tvcs_commands::vault_index_update_file,
+            tvcs_commands::vault_index_remove_file,
+            tvcs_commands::vault_index_manifest,
+            tvcs_commands::vault_index_search,
+            tvcs_commands::vault_index_links,
+            tvcs_commands::vault_index_graph,
+            tvcs_commands::vault_index_tags,
+            tvcs_commands::vault_index_stats,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Threadboard");
