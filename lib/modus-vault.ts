@@ -25,6 +25,7 @@ import { buildVaultGraph, type VaultGraphData } from "@/lib/modus-graph";
 import { getPageIcon } from "@/lib/modus-page-style";
 import { generatePageId, isPageIdFileName } from "@/lib/modus-routes";
 import { publishVaultSyncEvent } from "@/lib/vault-sync-channel";
+import { isTvcsNativeAvailable, tvcsCapture, tvcsCaptureFile } from "@/lib/tvcs-native";
 import {
   clearNodeHistory,
   deleteNodeVersion as deleteEncryptedNodeVersion,
@@ -2336,7 +2337,7 @@ export async function loadVaultSnapshot(): Promise<VaultConnectionState> {
 
       const resolvedVaultId = runtime?.vaultId ?? activeVaultId;
       const cached = await readBrowserCacheSnapshot(resolvedVaultId);
-      const hasPendingOverlay = Boolean(writePerm !== "granted" && cached?.pendingSync);
+      const hasPendingOverlay = Boolean(cached?.pendingSync);
 
       const resolved =
         hasPendingOverlay && cached
@@ -2365,7 +2366,7 @@ export async function loadVaultSnapshot(): Promise<VaultConnectionState> {
         runtime.hasPendingCacheSync = Boolean(snapshot.pendingDiskSync);
       }
 
-      if (writePerm === "granted") {
+      if (writePerm === "granted" && !hasPendingOverlay) {
         await persistBrowserCacheSnapshot(snapshot, {
           pendingSync: false,
           configDirty: false,
@@ -2737,7 +2738,7 @@ export async function disconnectVault(): Promise<void> {
 export async function saveVaultFile(
   relPath: string,
   content: string,
-  options?: { requestPermission?: boolean },
+  options?: { requestPermission?: boolean; recordHistory?: boolean },
 ): Promise<ModusVaultConfig | null> {
   if (!runtime) throw new Error("No active local disk vault connected.");
 
@@ -2831,12 +2832,20 @@ export async function saveVaultFile(
     }
     runtime.cachedSyncSource = "disk";
 
-    if (canWriteDisk && savedMeta && runtime.dirHandle) {
+    if (canWriteDisk && savedMeta && runtime.dirHandle && options?.recordHistory) {
       void recordNodeVersionSnapshot(clean, safeContent, {
         manual: false,
+        bypassThrottle: true,
         wordCount: stats.wordCount,
-      }).catch(() => {
-        // Non-fatal: history snapshots must never block or fail node saves.
+      }).catch((err) => {
+        console.warn("[threadboard] failed to record version snapshot on save", clean, err);
+      });
+    }
+
+    const absVaultPath = getAbsoluteVaultPath();
+    if (canWriteDisk && savedMeta && absVaultPath && isTvcsNativeAvailable()) {
+      void tvcsCaptureFile(absVaultPath, clean).catch(() => {
+        // Non-fatal: background Rust tvcs capture must never block saving.
       });
     }
 
@@ -3118,7 +3127,12 @@ export async function applyRemoteVaultChange(change: {
   }).catch(() => {
     // Non-fatal: history snapshots must never block P2P sync.
   });
-
+  const absVaultPath = getAbsoluteVaultPath();
+  if (absVaultPath && isTvcsNativeAvailable()) {
+    void tvcsCaptureFile(absVaultPath, safePath).catch(() => {
+      // Non-fatal: background Rust tvcs capture must never block P2P sync.
+    });
+  }
   publishVaultSyncEvent({
     type: "file-saved",
     vaultId: activeVaultId,
@@ -3900,12 +3914,25 @@ export const HISTORY_OBJECTS_DIR_NAME = "objects";
 export const HISTORY_INDEX_FILE_NAME = VERSION_INDEX_FILE_NAME;
 export const HISTORY_DISPLAY_DIR = ".threadboard/history";
 
+const ABSOLUTE_OS_PATH_RE = /^([a-zA-Z]:[\\/]|\/)/;
+
+function getAbsoluteVaultPath(): string | null {
+  const candidate = (runtime?.cachedConfig?.vaultPath || runtime?.vaultPath || "").trim();
+  return ABSOLUTE_OS_PATH_RE.test(candidate) ? candidate : null;
+}
+
 export function getVersionManagerContext(): VersionManagerContext | null {
   if (!runtime?.dirHandle || runtime.cachedPermissionState !== "granted") return null;
   return { root: runtime.dirHandle, vaultId: runtime.vaultId };
 }
 
 export function ensureVersionMaintenance(): void {
+  const absVaultPath = getAbsoluteVaultPath();
+  if (absVaultPath && isTvcsNativeAvailable()) {
+    void tvcsCapture(absVaultPath).catch(() => {
+      // Non-fatal: native tvcs startup capture runs silently in background.
+    });
+  }
   const ctx = getVersionManagerContext();
   if (!ctx || isVersionMaintenanceActive(ctx.vaultId)) return;
   startVersionMaintenance(ctx, async (relPath) => {
@@ -3925,17 +3952,27 @@ export function stopActiveVersionMaintenance(): void {
 export async function recordNodeVersionSnapshot(
   relPath: string,
   content: string,
-  options?: { manual?: boolean; label?: string; force?: boolean; wordCount?: number },
+  options?: {
+    manual?: boolean;
+    label?: string;
+    force?: boolean;
+    bypassThrottle?: boolean;
+    wordCount?: number;
+  },
 ): Promise<NodeVersionEntry | null> {
   const ctx = getVersionManagerContext();
   if (!ctx) return null;
-  return recordEncryptedNodeVersion(ctx, relPath, content, options);
+  const saved = await recordEncryptedNodeVersion(ctx, relPath, content, options);
+  if (saved && typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("modus:history-updated", { detail: { path: relPath } }));
+  }
+  return saved;
 }
 
 export async function recordNoteVersionSnapshot(
   relPath: string,
   content: string,
-  options?: { manual?: boolean; label?: string },
+  options?: { manual?: boolean; label?: string; bypassThrottle?: boolean },
 ): Promise<NodeVersionEntry | null> {
   return recordNodeVersionSnapshot(relPath, content, options);
 }
@@ -3947,7 +3984,11 @@ export async function forceAddNodeVersionSnapshot(
 ): Promise<NodeVersionEntry | null> {
   const ctx = getVersionManagerContext();
   if (!ctx) return null;
-  return forceAddNodeVersion(ctx, relPath, content, label);
+  const saved = await forceAddNodeVersion(ctx, relPath, content, label);
+  if (saved && typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("modus:history-updated", { detail: { path: relPath } }));
+  }
+  return saved;
 }
 
 export async function listNodeVersionHistory(relPath: string): Promise<{

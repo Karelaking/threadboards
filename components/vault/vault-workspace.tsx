@@ -159,6 +159,7 @@ import {
   type ModusVaultConfig,
   normalizeVaultPath,
   readGlobalConfig,
+  recordNodeVersionSnapshot,
   recordRecentNoteOpen,
   renameOrMoveVaultNote,
   resolveEffectiveSettings,
@@ -545,6 +546,8 @@ export function VaultWorkspace({
   const importInputRef = React.useRef<HTMLInputElement | null>(null);
   const saveTimerRef = React.useRef<number | null>(null);
   const pendingWriteRef = React.useRef<{ path: string; content: string } | null>(null);
+  const dirtyHistoryPathsRef = React.useRef<Set<string>>(new Set());
+  const previousEditorPathRef = React.useRef<string | null>(null);
   const saveStateRef = React.useRef(saveState);
   const vaultStatusRef = React.useRef(vaultState.status);
   const filesRef = React.useRef(vaultState.files);
@@ -578,23 +581,21 @@ export function VaultWorkspace({
     };
   }, [setTheme]);
 
-  // Ctrl+K / Cmd+K Quick Search Palette (capture phase so it works inside embedded editors/code/chart blocks)
-  React.useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
-      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k" || e.code === "KeyK")) {
-        e.preventDefault();
-        setSearchOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, []);
-
   const refreshVault = React.useCallback(async () => {
     try {
       const next = await loadVaultSnapshot();
-      setVaultState(next);
+      const pending = pendingWriteRef.current;
+      if (pending && next.status === "ready") {
+        // Never overwrite an active unsaved draft during a background vault reload.
+        setVaultState({
+          ...next,
+          files: next.files.map((f) =>
+            f.path === pending.path ? { ...f, content: pending.content } : f,
+          ),
+        });
+      } else {
+        setVaultState(next);
+      }
       setWorkspaceError(null);
       return next;
     } catch (err) {
@@ -639,6 +640,12 @@ export function VaultWorkspace({
       } else {
         setSaveState("dirty");
       }
+      // Capture automatic encrypted versions on save (throttled to 5 min; deduped by SHA-256).
+      void recordNodeVersionSnapshot(pending.path, pending.content, { manual: false }).catch(
+        () => {
+          // Non-fatal: version history must never block saving the active note.
+        },
+      );
       setWorkspaceError(null);
       return true;
     } catch (err) {
@@ -651,6 +658,60 @@ export function VaultWorkspace({
       return false;
     }
   }, []);
+
+  const commitVersionSnapshot = React.useCallback(
+    async (targetPath: string | null | undefined, contentOverride?: string): Promise<void> => {
+      if (!targetPath || !dirtyHistoryPathsRef.current.has(targetPath)) return;
+      const content =
+        contentOverride ??
+        (pendingWriteRef.current?.path === targetPath
+          ? pendingWriteRef.current.content
+          : filesRef.current.find((f) => f.path === targetPath)?.content);
+      if (content === undefined) return;
+      dirtyHistoryPathsRef.current.delete(targetPath);
+      try {
+        const saved = await recordNodeVersionSnapshot(targetPath, content, {
+          manual: false,
+          bypassThrottle: true,
+        });
+        if (!saved) {
+          dirtyHistoryPathsRef.current.add(targetPath);
+        }
+      } catch (err) {
+        dirtyHistoryPathsRef.current.add(targetPath);
+        console.warn("[threadboard] failed to save version snapshot", targetPath, err);
+      }
+    },
+    [],
+  );
+
+  // Ctrl+K / Cmd+K Quick Search Palette and Ctrl+S / Cmd+S explicit save + version snapshot
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k" || e.code === "KeyK")) {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "s" || e.code === "KeyS")) {
+        const activePath = displayedEditorPathRef.current;
+        if (!activePath) return;
+        e.preventDefault();
+        const liveContent =
+          pendingWriteRef.current?.path === activePath
+            ? pendingWriteRef.current.content
+            : filesRef.current.find((f) => f.path === activePath)?.content;
+        void flushPendingSave().then((ok) => {
+          if (ok) {
+            void commitVersionSnapshot(activePath, liveContent);
+          }
+        });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [commitVersionSnapshot, flushPendingSave]);
 
   const effectiveSettings = React.useMemo(() => {
     return vaultState.config ? resolveEffectiveSettings(vaultState.config) : DEFAULT_VAULT_SETTINGS;
@@ -1066,7 +1127,15 @@ export function VaultWorkspace({
   );
 
   const handleCloseActiveFile = React.useCallback(async () => {
+    const outgoingPath = displayedEditorPathRef.current;
+    const outgoingContent =
+      outgoingPath && pendingWriteRef.current?.path === outgoingPath
+        ? pendingWriteRef.current.content
+        : outgoingPath
+          ? filesRef.current.find((f) => f.path === outgoingPath)?.content
+          : undefined;
     await flushPendingSave();
+    await commitVersionSnapshot(outgoingPath, outgoingContent);
     const hasHomeBase =
       typeof window !== "undefined" && window.sessionStorage.getItem("modus:home-history") === "1";
     if (hasActiveRouteNote && hasHomeBase && routeMode === "overview") {
@@ -1074,11 +1143,22 @@ export function VaultWorkspace({
       return;
     }
     router.replace("/home");
-  }, [flushPendingSave, hasActiveRouteNote, routeMode, router]);
+  }, [commitVersionSnapshot, flushPendingSave, hasActiveRouteNote, routeMode, router]);
 
   const navigateToNote = React.useCallback(
     async (notePath: string) => {
+      const outgoingPath = displayedEditorPathRef.current;
+      const isSwitchingFile = Boolean(outgoingPath && outgoingPath !== notePath);
+      const outgoingContent =
+        isSwitchingFile && outgoingPath
+          ? pendingWriteRef.current?.path === outgoingPath
+            ? pendingWriteRef.current.content
+            : filesRef.current.find((f) => f.path === outgoingPath)?.content
+          : undefined;
       await flushPendingSave();
+      if (isSwitchingFile) {
+        await commitVersionSnapshot(outgoingPath, outgoingContent);
+      }
       const target = filesRef.current.find((f) => f.path === notePath);
       if (target) {
         try {
@@ -1092,7 +1172,7 @@ export function VaultWorkspace({
       }
       openFileInWorkspace(notePath);
     },
-    [flushPendingSave, openFileInWorkspace],
+    [commitVersionSnapshot, flushPendingSave, openFileInWorkspace],
   );
 
   const handleMarkdownChange = React.useCallback(
@@ -1101,6 +1181,7 @@ export function VaultWorkspace({
       if (!targetPath) return;
 
       pendingWriteRef.current = { path: targetPath, content: nextContent };
+      dirtyHistoryPathsRef.current.add(targetPath);
       setSaveState((prev) => (prev === "dirty" ? prev : "dirty"));
 
       if (saveTimerRef.current !== null) {
@@ -1114,6 +1195,16 @@ export function VaultWorkspace({
     [flushPendingSave],
   );
 
+  // Also capture a snapshot when switching files through any other navigation path (e.g. URL/back/forward).
+  React.useEffect(() => {
+    const nextPath = displayedEditorFile?.path ?? null;
+    const prevPath = previousEditorPathRef.current;
+    previousEditorPathRef.current = nextPath;
+    if (prevPath && prevPath !== nextPath) {
+      void commitVersionSnapshot(prevPath);
+    }
+  }, [commitVersionSnapshot, displayedEditorFile?.path]);
+
   const getHistoryCurrentContent = React.useCallback(() => {
     const path = displayedEditorFile?.path;
     return path && pendingWriteRef.current?.path === path
@@ -1123,13 +1214,33 @@ export function VaultWorkspace({
 
   const handleHistoryRestore = React.useCallback(
     (restored: string) => {
+      const targetPath = displayedEditorFile?.path;
+      if (!targetPath) return;
+      // Update React state immediately so remounting via historyRestoreNonce renders
+      // the restored snapshot rather than the stale pre-restore file.content.
+      setVaultState((prev) => ({
+        ...prev,
+        files: prev.files.map((f) => (f.path === targetPath ? { ...f, content: restored } : f)),
+      }));
+      handleMarkdownChange(restored, targetPath);
       setHistoryRestoreNonce((n) => n + 1);
-      handleMarkdownChange(restored, displayedEditorFile?.path);
+      void flushPendingSave();
     },
-    [displayedEditorFile?.path, handleMarkdownChange],
+    [displayedEditorFile?.path, flushPendingSave, handleMarkdownChange],
   );
 
   const handleHistoryClose = React.useCallback(() => setHistoryOpen(false), []);
+
+  const handleOpenHistory = React.useCallback(async () => {
+    const activePath = displayedEditorPathRef.current;
+    const liveContent =
+      activePath && pendingWriteRef.current?.path === activePath
+        ? pendingWriteRef.current.content
+        : filesRef.current.find((f) => f.path === activePath)?.content;
+    await flushPendingSave();
+    await commitVersionSnapshot(activePath, liveContent);
+    setHistoryOpen(true);
+  }, [commitVersionSnapshot, flushPendingSave]);
 
   const nodeHistoryState = useNodeHistoryState({
     active: historyOpen && Boolean(displayedEditorFile),
@@ -1173,23 +1284,38 @@ export function VaultWorkspace({
       }
     };
     const onPopState = () => {
-      void flushPendingSave();
+      const outgoingPath = displayedEditorPathRef.current;
+      void flushPendingSave().then(() => {
+        void commitVersionSnapshot(outgoingPath);
+      });
+    };
+    const onVisibilityChange = () => {
+      if (!document.hidden) return;
+      const outgoingPath = displayedEditorPathRef.current;
+      void flushPendingSave().then(() => {
+        void commitVersionSnapshot(outgoingPath);
+      });
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     window.addEventListener("focus", onFocusSync);
     window.addEventListener("popstate", onPopState);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener("beforeunload", onBeforeUnload);
       window.removeEventListener("focus", onFocusSync);
       window.removeEventListener("popstate", onPopState);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [flushPendingSave]);
+  }, [commitVersionSnapshot, flushPendingSave]);
 
   React.useEffect(() => {
     return () => {
-      void flushPendingSave();
+      const outgoingPath = displayedEditorPathRef.current;
+      void flushPendingSave().then(() => {
+        void commitVersionSnapshot(outgoingPath);
+      });
     };
-  }, [flushPendingSave]);
+  }, [commitVersionSnapshot, flushPendingSave]);
 
   const handleOpenWikiLink = async (rawTarget: string) => {
     try {
@@ -2395,7 +2521,7 @@ export function VaultWorkspace({
               onOpenWikiLink={(target) => void handleOpenWikiLink(target)}
               onOpenGraphMap={handleOpenGraphMap}
               onDownloadMarkdown={handleDownloadActiveFile}
-              onOpenHistory={() => setHistoryOpen(true)}
+              onOpenHistory={() => void handleOpenHistory()}
               onCloseFile={() => void handleCloseActiveFile()}
               onTitleChange={handleActiveTitleChange}
               onDuplicatePage={(target) => void handleDuplicatePage(target)}
@@ -2424,7 +2550,7 @@ export function VaultWorkspace({
               onTogglePin={() => void handleToggleFavorite(displayedEditorFile)}
               onOpenWikiLink={(target) => void handleOpenWikiLink(target)}
               onDownloadMarkdown={handleDownloadActiveFile}
-              onOpenHistory={() => setHistoryOpen(true)}
+              onOpenHistory={() => void handleOpenHistory()}
               onCloseFile={() => void handleCloseActiveFile()}
               onCreateStandaloneNote={async (title, body, folder) => {
                 try {
@@ -2457,7 +2583,7 @@ export function VaultWorkspace({
               onOpenOrCreateCanvas={(src) => void handleOpenOrCreateCanvas(src)}
               vaultName={vaultState.vaultName}
               onDownloadMarkdown={handleDownloadActiveFile}
-              onOpenHistory={() => setHistoryOpen(true)}
+              onOpenHistory={() => void handleOpenHistory()}
               onCloseFile={() => void handleCloseActiveFile()}
               onImportMarkdown={() => importInputRef.current?.click()}
               onDuplicatePage={(target) => void handleDuplicatePage(target)}

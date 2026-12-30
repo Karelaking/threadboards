@@ -46,4 +46,17 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 v11
-version-manager/target
+
+# rust build artifacts
+/crates/*/target/
+/version-manager/target/
+
+# local runtime & temp files
+/.threadboard/
+/.modus/
+*.tvcs-tmp
+*.key.tmp
+*.tmp
+*.swp
+*.swo
+Thumbs.db

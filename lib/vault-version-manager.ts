@@ -89,6 +89,7 @@ interface RunState {
 
 const statesByVault = new Map<string, RunState>();
 const cleanupTimersByVault = new Map<string, ReturnType<typeof setInterval>>();
+const resaveTimersByVault = new Map<string, ReturnType<typeof setInterval>>();
 
 function getRunState(vaultId: string): RunState {
   let state = statesByVault.get(vaultId);
@@ -492,13 +493,12 @@ export async function recordNodeVersion(
       ...(label ? { label } : {}),
     };
 
-    const nextEntries = [
+    const combined = [
       entry,
       ...existing.filter((item) => item.hash !== hash || Boolean(item.label)),
-    ].slice(0, VERSION_MAX_PER_NODE);
-    const removed = existing
-      .filter((item) => item.hash !== hash || Boolean(item.label))
-      .slice(VERSION_MAX_PER_NODE);
+    ];
+    const nextEntries = combined.slice(0, VERSION_MAX_PER_NODE);
+    const removed = combined.slice(VERSION_MAX_PER_NODE);
     index.nodes[clean] = nextEntries;
     await writeEncryptedIndex(dirs.historyDir, key, index);
     state.lastAutoSnapshotMsByPath.set(clean, nowMs);
@@ -537,7 +537,8 @@ export async function resavePendingNodeVersions(
     state.pendingPaths.delete(path);
     const content = await readContent(path);
     if (content !== null) {
-      await recordNodeVersion(ctx, path, content, { nowMs: Date.now(), bypassThrottle: true });
+      // Respect VERSION_AUTO_INTERVAL_MS; if still within the window it re-queues itself.
+      await recordNodeVersion(ctx, path, content, { nowMs: Date.now() });
     }
   }
 }
@@ -647,10 +648,16 @@ export async function pruneNodeHistory(
     let changed = false;
 
     for (const [nodePath, entries] of Object.entries(index.nodes)) {
-      const kept = entries.filter((entry) => Date.parse(entry.timestamp) >= cutoff);
+      const kept: NodeVersionEntry[] = [];
+      for (const entry of entries) {
+        if (Date.parse(entry.timestamp) >= cutoff) {
+          kept.push(entry);
+        } else {
+          removedHashes.add(entry.hash);
+        }
+      }
       if (kept.length !== entries.length) {
         changed = true;
-        for (const entry of entries.slice(kept.length)) removedHashes.add(entry.hash);
         if (kept.length > 0) index.nodes[nodePath] = kept;
         else delete index.nodes[nodePath];
       }
@@ -701,16 +708,16 @@ export function startVersionMaintenance(
   readContent: (relPath: string) => Promise<string | null>,
 ): void {
   stopVersionMaintenance(ctx.vaultId);
-  const state = getRunState(ctx.vaultId);
-  state.queue = state.queue
-    .then(async () => {
-      await pruneNodeHistory(ctx);
-      await resavePendingNodeVersions(ctx, readContent);
-    })
-    .catch(() => undefined);
+  // pruneNodeHistory already serializes itself via serialize(); chaining it onto
+  // state.queue directly causes a self-deadlock where every history operation hangs.
+  void pruneNodeHistory(ctx).catch(() => undefined);
+
+  const resaveTimer = setInterval(() => {
+    void resavePendingNodeVersions(ctx, readContent).catch(() => undefined);
+  }, VERSION_RESAVE_INTERVAL_MS);
+  resaveTimersByVault.set(ctx.vaultId, resaveTimer);
 
   const timer = setInterval(() => {
-    void resavePendingNodeVersions(ctx, readContent).catch(() => undefined);
     void pruneNodeHistory(ctx).catch(() => undefined);
   }, VERSION_CLEANUP_INTERVAL_MS);
   cleanupTimersByVault.set(ctx.vaultId, timer);
@@ -721,5 +728,10 @@ export function stopVersionMaintenance(vaultId: string): void {
   if (timer) {
     clearInterval(timer);
     cleanupTimersByVault.delete(vaultId);
+  }
+  const resaveTimer = resaveTimersByVault.get(vaultId);
+  if (resaveTimer) {
+    clearInterval(resaveTimer);
+    resaveTimersByVault.delete(vaultId);
   }
 }

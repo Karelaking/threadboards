@@ -15,6 +15,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  FriendlyRawDiff,
+  FriendlyReadableDiff,
+  FriendlySideBySideDiff,
+  summarizeDiffPlainEnglish,
+} from "@/components/vault/friendly-diff-view";
+import {
   deleteNodeVersionSnapshot,
   forceAddNodeVersionSnapshot,
   listNodeVersionHistory,
@@ -22,13 +28,7 @@ import {
   recordNodeVersionSnapshot,
   type NodeVersionEntry,
 } from "@/lib/modus-vault";
-import {
-  computeTextDiff,
-  type DiffHunk,
-  type DiffLine,
-  type DiffWordSegment,
-  type TextDiffResult,
-} from "@/lib/text-diff";
+import { computeTextDiff, type TextDiffResult } from "@/lib/text-diff";
 
 export interface NodeHistoryPanelProps {
   active: boolean;
@@ -42,7 +42,21 @@ export interface NodeHistoryPanelProps {
 }
 
 type CompareWith = "previous" | "current" | (string & {});
-type DiffLayout = "unified" | "split";
+type DiffLayout = "readable" | "split" | "raw";
+type MobileTab = "diff" | "versions";
+
+/** SSR-safe media query hook for the mobile breakpoint (768px). */
+function useIsMobile(): boolean {
+  return React.useSyncExternalStore(
+    (onChange) => {
+      const query = window.matchMedia("(max-width: 767px)");
+      query.addEventListener("change", onChange);
+      return () => query.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia("(max-width: 767px)").matches,
+    () => false,
+  );
+}
 
 export interface NodeHistoryState {
   entries: NodeVersionEntry[];
@@ -60,6 +74,10 @@ export interface NodeHistoryState {
   compareWith: CompareWith;
   effectiveCompareWith: CompareWith;
   diffLayout: DiffLayout;
+  mobileTab: MobileTab;
+  isMobile: boolean;
+  setMobileTab: (tab: MobileTab) => void;
+  selectVersion: (hash: string) => void;
   diff: TextDiffResult | null;
   statusMessage: string | null;
   saving: boolean;
@@ -87,10 +105,20 @@ function formatWordCount(count: number): string {
 function formatTimestamp(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
+  const now = new Date();
+  const time = new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const dayDiff = Math.round((startOfToday - startOfDate) / (24 * 60 * 60 * 1000));
+  if (dayDiff === 0) return `Today, ${time}`;
+  if (dayDiff === 1) return `Yesterday, ${time}`;
   return new Intl.DateTimeFormat(undefined, {
     month: "short",
     day: "numeric",
-    hour: "2-digit",
+    hour: "numeric",
     minute: "2-digit",
   }).format(date);
 }
@@ -120,7 +148,9 @@ export function useNodeHistoryState({
     content: string | null;
   } | null>(null);
   const [compareWith, setCompareWith] = React.useState<CompareWith>("previous");
-  const [diffLayout, setDiffLayout] = React.useState<DiffLayout>("unified");
+  const [diffLayout, setDiffLayout] = React.useState<DiffLayout>("readable");
+  const [mobileTab, setMobileTab] = React.useState<MobileTab>("diff");
+  const isMobile = useIsMobile();
   const [diffState, setDiffState] = React.useState<{
     key: string;
     base: string | null;
@@ -177,16 +207,27 @@ export function useNodeHistoryState({
   React.useEffect(() => {
     if (!active) return;
     let cancelled = false;
-    void listNodeVersionHistory(filePath).then(
-      (result) => {
-        if (!cancelled) applyListResult(result);
-      },
-      (err) => {
-        if (!cancelled) applyListError(err);
-      },
-    );
+    const refresh = () => {
+      void listNodeVersionHistory(filePath).then(
+        (result) => {
+          if (!cancelled) applyListResult(result);
+        },
+        (err) => {
+          if (!cancelled) applyListError(err);
+        },
+      );
+    };
+    refresh();
+    const onHistoryUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ path?: string }>).detail;
+      if (!detail?.path || detail.path === filePath) {
+        refresh();
+      }
+    };
+    window.addEventListener("modus:history-updated", onHistoryUpdated);
     return () => {
       cancelled = true;
+      window.removeEventListener("modus:history-updated", onHistoryUpdated);
     };
   }, [active, filePath, applyListResult, applyListError]);
 
@@ -298,6 +339,14 @@ export function useNodeHistoryState({
     }
   }, [filePath, getLiveContent, reload, snapshotLabel]);
 
+  const selectVersion = React.useCallback(
+    (hash: string) => {
+      setSelectedHash(hash);
+      if (isMobile) setMobileTab("diff");
+    },
+    [isMobile],
+  );
+
   const restoreSelected = React.useCallback(async () => {
     if (previewContent === null) return;
     try {
@@ -333,6 +382,10 @@ export function useNodeHistoryState({
     compareWith,
     effectiveCompareWith,
     diffLayout,
+    mobileTab,
+    isMobile,
+    setMobileTab,
+    selectVersion,
     diff,
     statusMessage,
     saving,
@@ -348,248 +401,7 @@ export function useNodeHistoryState({
   };
 }
 
-function DiffSegments({ segments }: { segments?: DiffWordSegment[] }) {
-  if (!segments || segments.length === 0) return <> </>;
-  return (
-    <>
-      {segments.map((segment, idx) => {
-        if (segment.type === "equal")
-          return <React.Fragment key={idx}>{segment.text}</React.Fragment>;
-        const highlight =
-          segment.type === "add"
-            ? "rounded-[2px] bg-emerald-500/30 dark:bg-emerald-400/30"
-            : "rounded-[2px] bg-red-500/30 dark:bg-red-400/30";
-        return (
-          <mark key={idx} className={cn("text-inherit", highlight)}>
-            {segment.text}
-          </mark>
-        );
-      })}
-    </>
-  );
-}
-
-interface SplitRow {
-  key: string;
-  hunkHeader?: string;
-  left?: DiffLine;
-  right?: DiffLine;
-}
-
-function buildSplitRows(hunks: DiffHunk[]): SplitRow[] {
-  const rows: SplitRow[] = [];
-  for (let h = 0; h < hunks.length; h++) {
-    const hunk = hunks[h];
-    rows.push({ key: `hunk-${h}`, hunkHeader: hunk.header });
-    const lines = hunk.lines;
-    let i = 0;
-    while (i < lines.length) {
-      const line = lines[i];
-      if (line.type === "equal") {
-        rows.push({ key: `eq-${h}-${i}`, left: line, right: line });
-        i++;
-        continue;
-      }
-      const removed: DiffLine[] = [];
-      const added: DiffLine[] = [];
-      while (i < lines.length && lines[i].type !== "equal") {
-        const current = lines[i++];
-        if (current.type === "remove") removed.push(current);
-        else if (current.type === "add") added.push(current);
-      }
-      const count = Math.max(removed.length, added.length);
-      for (let p = 0; p < count; p++) {
-        rows.push({ key: `chg-${h}-${i}-${p}`, left: removed[p], right: added[p] });
-      }
-    }
-  }
-  return rows;
-}
-
-/** VS Code-style unified diff with line numbers, change gutter, hunk headers and word highlights. */
-function UnifiedDiffView({ diff }: { diff: TextDiffResult }) {
-  if (diff.hunks.length === 0) {
-    return (
-      <div className="flex flex-1 items-center justify-center px-6 py-12 text-xs text-muted-foreground">
-        No differences between these versions.
-      </div>
-    );
-  }
-  return (
-    <div className="min-h-0 flex-1 overflow-auto bg-background font-mono text-[12px] leading-[20px]">
-      <table className="w-full border-collapse">
-        <colgroup>
-          <col className="w-12" />
-          <col className="w-12" />
-          <col className="w-6" />
-          <col />
-        </colgroup>
-        <tbody>
-          {diff.hunks.map((hunk, hIdx) => (
-            <React.Fragment key={`hunk-${hIdx}`}>
-              <tr className="border-y border-sky-500/20 bg-sky-500/10 text-sky-800 dark:text-sky-200">
-                <td colSpan={4} className="px-3 py-0.5 select-none">
-                  {hunk.header}
-                </td>
-              </tr>
-              {hunk.lines.map((line, lIdx) => {
-                const isAdd = line.type === "add";
-                const isRemove = line.type === "remove";
-                const rowClass = isAdd
-                  ? "bg-emerald-500/10 text-emerald-950 dark:text-emerald-100"
-                  : isRemove
-                    ? "bg-red-500/10 text-red-950 dark:text-red-100"
-                    : "text-foreground";
-                const gutterClass = isAdd
-                  ? "bg-emerald-500/20 text-emerald-800 dark:text-emerald-200"
-                  : isRemove
-                    ? "bg-red-500/20 text-red-800 dark:text-red-200"
-                    : "text-muted-foreground/60";
-                return (
-                  <tr key={`${hIdx}-${lIdx}`} className={rowClass}>
-                    <td
-                      className={cn(
-                        "border-r border-border/40 px-2 text-right tabular-nums select-none",
-                        gutterClass,
-                      )}
-                    >
-                      {line.oldLine ?? ""}
-                    </td>
-                    <td
-                      className={cn(
-                        "border-r border-border/40 px-2 text-right tabular-nums select-none",
-                        gutterClass,
-                      )}
-                    >
-                      {line.newLine ?? ""}
-                    </td>
-                    <td className={cn("px-1 text-center select-none", gutterClass)}>
-                      {isAdd ? "+" : isRemove ? "-" : " "}
-                    </td>
-                    <td className="whitespace-pre-wrap break-words pr-4">
-                      {line.type === "equal" ? (
-                        line.text || " "
-                      ) : (
-                        <DiffSegments segments={line.wordSegments} />
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </React.Fragment>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function SplitDiffSide({ line, side }: { line?: DiffLine; side: "left" | "right" }) {
-  if (!line) {
-    return (
-      <td className="w-1/2 border-r border-border/60 bg-muted/20">
-        <table className="w-full table-fixed border-collapse">
-          <colgroup>
-            <col className="w-10" />
-            <col className="w-5" />
-            <col />
-          </colgroup>
-          <tbody>
-            <tr>
-              <td className="border-r border-border/30 px-2 text-right select-none" />
-              <td className="px-1 text-center select-none" />
-              <td className="pr-2"> </td>
-            </tr>
-          </tbody>
-        </table>
-      </td>
-    );
-  }
-  const isAdd = line.type === "add";
-  const isRemove = line.type === "remove";
-  const rowBg =
-    isAdd && side === "right"
-      ? "bg-emerald-500/10 text-emerald-950 dark:text-emerald-100"
-      : isRemove && side === "left"
-        ? "bg-red-500/10 text-red-950 dark:text-red-100"
-        : "text-foreground";
-  const gutterBg =
-    isAdd && side === "right"
-      ? "bg-emerald-500/20 text-emerald-800 dark:text-emerald-200"
-      : isRemove && side === "left"
-        ? "bg-red-500/20 text-red-800 dark:text-red-200"
-        : "text-muted-foreground/60";
-  const marker = isAdd ? "+" : isRemove ? "-" : " ";
-  return (
-    <td className={cn("w-1/2 border-r border-border/60", side === "right" && "border-r-0", rowBg)}>
-      <table className="w-full table-fixed border-collapse">
-        <colgroup>
-          <col className="w-10" />
-          <col className="w-5" />
-          <col />
-        </colgroup>
-        <tbody>
-          <tr>
-            <td
-              className={cn(
-                "border-r border-border/30 px-2 text-right tabular-nums select-none",
-                gutterBg,
-              )}
-            >
-              {(side === "left" ? line.oldLine : line.newLine) ?? ""}
-            </td>
-            <td className={cn("px-1 text-center select-none", gutterBg)}>{marker}</td>
-            <td className="whitespace-pre-wrap break-words pr-2">
-              {line.type === "equal" ? (
-                line.text || " "
-              ) : (
-                <DiffSegments segments={line.wordSegments} />
-              )}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </td>
-  );
-}
-
-function SplitDiffView({ diff }: { diff: TextDiffResult }) {
-  if (diff.hunks.length === 0) {
-    return (
-      <div className="flex flex-1 items-center justify-center px-6 py-12 text-xs text-muted-foreground">
-        No differences between these versions.
-      </div>
-    );
-  }
-  const rows = buildSplitRows(diff.hunks);
-  return (
-    <div className="min-h-0 flex-1 overflow-auto bg-background font-mono text-[12px] leading-[20px]">
-      <table className="w-full border-collapse table-fixed">
-        <tbody>
-          {rows.map((row) =>
-            row.hunkHeader ? (
-              <tr
-                key={row.key}
-                className="border-y border-sky-500/20 bg-sky-500/10 text-sky-800 dark:text-sky-200"
-              >
-                <td colSpan={2} className="px-3 py-0.5 select-none">
-                  {row.hunkHeader}
-                </td>
-              </tr>
-            ) : (
-              <tr key={row.key}>
-                <SplitDiffSide line={row.left} side="left" />
-                <SplitDiffSide line={row.right} side="right" />
-              </tr>
-            ),
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-/** Main page area: VS Code-style diff editor for the selected version. */
+/** Main page area: calm, non-technical visual comparison between two versions of a file. */
 export function NodeHistoryDiffView({
   state,
   filePath,
@@ -620,167 +432,179 @@ export function NodeHistoryDiffView({
     restoreSelected,
   } = state;
   const compareOptions = entries.filter((entry) => entry.hash !== selectedHash);
+  const leftLabel =
+    effectiveCompareWith === "current"
+      ? selectedEntry
+        ? versionLabel(selectedEntry)
+        : "Selected version"
+      : effectiveCompareWith === "previous"
+        ? previousEntry
+          ? versionLabel(previousEntry)
+          : "Empty note"
+        : versionLabel(entries.find((e) => e.hash === effectiveCompareWith));
+  const rightLabel =
+    effectiveCompareWith === "current"
+      ? "Current note"
+      : selectedEntry
+        ? versionLabel(selectedEntry)
+        : "Selected version";
 
   return (
     <section
-      aria-label="Version diff editor"
+      aria-label="Version comparison"
       className="flex min-h-0 flex-1 flex-col bg-background"
     >
-      {/* Editor tab strip */}
-      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/40 px-2">
-        <div className="flex min-w-0 items-center gap-1">
-          <div className="flex h-9 max-w-72 items-center gap-2 border-t-2 border-brand-purple bg-background px-3 text-xs text-foreground">
-            <PikaIcon
-              icon={GitBranchIcon}
-              className="size-3.5 shrink-0 text-brand-purple"
-              aria-hidden="true"
-            />
-            <span className="truncate font-medium">{fileTitle.trim() || "Untitled"}</span>
-            <span className="text-[10px] text-muted-foreground">Version diff</span>
-            <button
-              type="button"
-              aria-label="Close version diff and return to editor"
-              onClick={onClose}
-              className="ml-1 cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              <PikaIcon icon={MultipleCrossCancelIcon} className="size-3" aria-hidden="true" />
-            </button>
+      {/* Calm minimal header matching the Notes & Canvas top bar */}
+      <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-background px-4 py-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-purple-soft text-brand-purple">
+            <PikaIcon icon={GitBranchIcon} className="size-3.5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="truncate font-heading text-sm font-semibold tracking-tight text-foreground">
+              {fileTitle.trim() || "Untitled"}
+            </h1>
+            <p className="truncate text-[11px] text-muted-foreground" title={filePath}>
+              {diff ? summarizeDiffPlainEnglish(diff) : "Comparing saved versions"}
+            </p>
           </div>
         </div>
+
         <div className="flex shrink-0 items-center gap-2">
-          {diff && (
-            <span className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums">
-              <span className="text-emerald-700 dark:text-emerald-300">+{diff.additions}</span>
-              <span className="text-red-700 dark:text-red-300">-{diff.deletions}</span>
-            </span>
-          )}
           <Button
             type="button"
-            size="xs"
-            variant="outline"
+            size="sm"
             disabled={previewContent === null || previewLoading}
             onClick={() => void restoreSelected()}
+            className="h-8 gap-1.5 rounded-lg text-xs"
           >
-            <PikaIcon icon={RefreshIcon} data-icon="inline-start" />
-            Restore version
+            <PikaIcon icon={RefreshIcon} className="size-3.5" aria-hidden="true" />
+            <span>Restore this version</span>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Close version history and return to editor"
+            onClick={onClose}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            <PikaIcon icon={MultipleCrossCancelIcon} aria-hidden="true" />
           </Button>
         </div>
       </div>
 
-      {/* Diff toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-surface/40 px-3 py-1.5 text-[11px]">
+      {/* Friendly comparison bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-surface/45 px-4 py-2 text-xs">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="truncate font-mono text-muted-foreground" title={filePath}>
-            {filePath}
-          </span>
-          <label className="flex items-center gap-1.5 text-muted-foreground">
-            <span>Compare</span>
+          <label className="flex items-center gap-2 text-[11px] font-medium text-muted-foreground">
+            <span>Compare with</span>
             <select
               aria-label="Compare versions"
               value={effectiveCompareWith}
               onChange={(e) => setCompareWith(e.target.value)}
-              className="h-7 max-w-72 rounded-md border border-border bg-background px-1.5 text-[11px] text-foreground"
+              className="h-7 max-w-64 rounded-lg border border-border bg-card px-2 text-xs font-normal text-foreground focus-visible:outline-2 focus-visible:outline-brand-purple"
             >
               <option value="previous">
-                {previousEntry
-                  ? `Previous → selected (${versionLabel(previousEntry)})`
-                  : "Empty file → selected"}
+                {previousEntry ? `Previous (${versionLabel(previousEntry)})` : "Empty start"}
               </option>
-              <option value="current">Selected → current file</option>
+              <option value="current">Current live note</option>
               {compareOptions.map((entry) => (
                 <option key={entry.hash} value={entry.hash}>
-                  {versionLabel(entry)} → selected
+                  {versionLabel(entry)}
                 </option>
               ))}
             </select>
           </label>
-          <div
-            aria-label="Diff layout"
-            className="flex items-center gap-0.5 rounded-md border border-border/70 bg-muted/30 p-0.5"
-          >
-            <button
-              type="button"
-              onClick={() => setDiffLayout("unified")}
-              aria-pressed={diffLayout === "unified"}
-              className={cn(
-                "cursor-pointer rounded px-2 py-0.5 transition-colors",
-                diffLayout === "unified"
-                  ? "bg-background text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              Unified
-            </button>
-            <button
-              type="button"
-              onClick={() => setDiffLayout("split")}
-              aria-pressed={diffLayout === "split"}
-              className={cn(
-                "cursor-pointer rounded px-2 py-0.5 transition-colors",
-                diffLayout === "split"
-                  ? "bg-background text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              Split
-            </button>
-          </div>
+          {selectedEntry && (
+            <span className="hidden truncate rounded-full bg-card px-2.5 py-0.5 text-[11px] text-muted-foreground ring-1 ring-border/70 sm:inline">
+              Viewing {versionLabel(selectedEntry)}
+            </span>
+          )}
         </div>
-        {selectedEntry && (
-          <span className="truncate font-mono text-muted-foreground">
-            Selected: {versionLabel(selectedEntry)}
-          </span>
-        )}
+
+        <div
+          aria-label="Comparison style"
+          className="flex items-center gap-0.5 rounded-lg border border-border/70 bg-card p-0.5 text-[11px]"
+        >
+          {(
+            [
+              { id: "readable", label: "Readable" },
+              { id: "split", label: "Side by side" },
+              { id: "raw", label: "Raw" },
+            ] as const
+          ).map((mode) => (
+            <button
+              key={mode.id}
+              type="button"
+              onClick={() => setDiffLayout(mode.id)}
+              aria-pressed={diffLayout === mode.id}
+              className={cn(
+                "cursor-pointer rounded-md px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple",
+                diffLayout === mode.id
+                  ? "bg-brand-purple-soft text-brand-purple"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {mode.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {diff?.truncated && (
-        <div className="shrink-0 border-b border-border/60 bg-amber-500/10 px-3 py-1 text-[11px] text-amber-800 dark:text-amber-200">
-          Diff is truncated for very large files; showing the leading 1,500 lines.
+        <div className="shrink-0 border-b border-border/60 bg-amber-500/10 px-4 py-1.5 text-[11px] text-amber-800 dark:text-amber-200">
+          Simplified comparison view for a very large file.
         </div>
       )}
 
       {!diskAvailable ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-xs text-muted-foreground">
+        <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center text-xs text-muted-foreground">
           <span>
-            {error ?? "Reconnect your vault folder to inspect encrypted version history."}
+            {error ?? "Reconnect your vault folder to view saved versions."}
           </span>
-          <Button type="button" size="xs" variant="outline" onClick={() => void state.reload()}>
-            Retry
+          <Button type="button" size="sm" variant="outline" onClick={() => void state.reload()}>
+            Try again
           </Button>
         </div>
       ) : loading || previewLoading ? (
         <div className="flex flex-1 items-center justify-center px-6 text-xs text-muted-foreground">
-          Loading version diff…
+          Loading comparison…
         </div>
       ) : entries.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-xs text-muted-foreground">
-          <span>No saved versions for this node yet.</span>
-          <span className="text-[11px]">
-            Versions are captured automatically as you edit, or save one manually in the sidebar.
-          </span>
+        <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
+          <p className="text-sm font-medium text-foreground">No saved versions yet</p>
+          <p className="max-w-sm text-xs text-muted-foreground">
+            Your versions are captured automatically as you edit. You can also save a named
+            snapshot in the sidebar.
+          </p>
         </div>
       ) : !snapshotReady || previewContent === null ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-xs text-muted-foreground">
-          <span>This version snapshot could not be decrypted or is missing from the vault.</span>
-          <span className="text-[11px]">Select another version in the sidebar to compare.</span>
+        <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
+          <p className="text-sm font-medium text-foreground">Could not open this snapshot</p>
+          <p className="text-xs text-muted-foreground">
+            Select another saved version from the sidebar to compare.
+          </p>
         </div>
       ) : diff === null ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-xs text-muted-foreground">
-          <span>Unable to load the comparison snapshot.</span>
-          <Button type="button" size="xs" variant="outline" onClick={() => void state.reload()}>
-            Retry
+        <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center text-xs text-muted-foreground">
+          <span>Unable to compare these two versions right now.</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => void state.reload()}>
+            Try again
           </Button>
         </div>
       ) : diffLayout === "split" ? (
-        <SplitDiffView diff={diff} />
+        <FriendlySideBySideDiff diff={diff} leftTitle={leftLabel} rightTitle={rightLabel} />
+      ) : diffLayout === "raw" ? (
+        <FriendlyRawDiff diff={diff} />
       ) : (
-        <UnifiedDiffView diff={diff} />
+        <FriendlyReadableDiff diff={diff} />
       )}
     </section>
   );
 }
 
-/** Docked right sidebar listing every encrypted version snapshot for the active node. */
+/** Docked right sidebar listing every saved version snapshot for the active node. */
 export function NodeHistorySidebar({
   state,
   filePath,
@@ -817,9 +641,9 @@ export function NodeHistorySidebar({
             className="size-4 shrink-0 text-brand-purple"
             aria-hidden="true"
           />
-          <h2 className="truncate text-[13px] font-semibold text-foreground">Version history</h2>
+          <h2 className="truncate text-[13px] font-semibold text-foreground">History</h2>
           {entries.length > 0 && (
-            <Badge variant="secondary" className="font-mono text-[10px]">
+            <Badge variant="secondary" className="text-[11px] tabular-nums">
               {entries.length}
             </Badge>
           )}
@@ -835,8 +659,8 @@ export function NodeHistorySidebar({
         </Button>
       </div>
 
-      <div className="shrink-0 border-b border-border/70 px-3 py-2">
-        <p className="truncate font-mono text-[10px] text-muted-foreground" title={filePath}>
+      <div className="shrink-0 border-b border-border/70 px-3 py-2.5">
+        <p className="truncate text-[11px] text-muted-foreground" title={filePath}>
           {filePath}
         </p>
         <form
@@ -849,12 +673,12 @@ export function NodeHistorySidebar({
           <Input
             value={snapshotLabel}
             onChange={(e) => setSnapshotLabel(e.target.value)}
-            placeholder="Label (optional)"
-            aria-label="Version label"
-            className="h-7 flex-1 text-[11px]"
+            placeholder="Name this version…"
+            aria-label="Version name"
+            className="h-8 flex-1 text-xs"
             disabled={!diskAvailable || saving}
           />
-          <Button type="submit" size="xs" disabled={!diskAvailable || saving}>
+          <Button type="submit" size="sm" className="h-8 text-xs" disabled={!diskAvailable || saving}>
             {saving ? "Saving…" : "Save"}
           </Button>
         </form>
@@ -866,48 +690,53 @@ export function NodeHistorySidebar({
         </output>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {!diskAvailable ? (
           <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-xs text-muted-foreground">
             <span>{error ?? "Reconnect your vault folder to view or save versions."}</span>
             <Button type="button" size="xs" variant="outline" onClick={() => void state.reload()}>
-              Retry
+              Try again
             </Button>
           </div>
         ) : loading ? (
           <div className="px-4 py-8 text-center text-xs text-muted-foreground">
-            Loading versions…
+            Loading saved versions…
           </div>
         ) : entries.length === 0 ? (
           <div className="px-4 py-8 text-center text-xs text-muted-foreground">
-            No saved versions yet. Versions are captured as you edit, or save one manually above.
+            No saved versions yet. Versions are captured automatically as you write.
           </div>
         ) : (
-          <div className="divide-y divide-border/70">
-            {entries.map((entry) => {
+          <div className="flex flex-col gap-1">
+            {entries.map((entry, idx) => {
               const active = entry.hash === selectedHash;
               return (
                 <div
                   key={`${entry.hash}-${entry.timestamp}`}
                   className={cn(
-                    "flex items-start gap-2 border-l-2 px-3 py-2.5 transition-colors",
+                    "group flex items-start gap-2 rounded-lg border px-2.5 py-2 transition-colors",
                     active
-                      ? "border-brand-purple bg-brand-purple-soft/50"
-                      : "border-transparent hover:bg-muted/40",
+                      ? "border-brand-purple/40 bg-brand-purple-soft/55"
+                      : "border-transparent hover:bg-surface/75",
                   )}
                 >
                   <button
                     type="button"
                     onClick={() => setSelectedHash(entry.hash)}
                     aria-pressed={active}
-                    className="min-w-0 flex-1 cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-ring"
+                    className="min-w-0 flex-1 cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-brand-purple"
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-xs font-medium text-foreground">
                         {formatTimestamp(entry.timestamp)}
                       </span>
+                      {idx === 0 && !entry.label && (
+                        <Badge variant="secondary" className="px-1.5 py-0 text-[11px]">
+                          Latest
+                        </Badge>
+                      )}
                       {entry.label && (
-                        <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                        <Badge className="bg-brand-purple-soft px-1.5 py-0 text-[11px] font-medium text-brand-purple">
                           {entry.label}
                         </Badge>
                       )}
@@ -916,14 +745,6 @@ export function NodeHistorySidebar({
                       <span>{formatWordCount(entry.wordCount)}</span>
                       <span aria-hidden="true">·</span>
                       <span>{formatBytes(entry.size)}</span>
-                      {entry.storedSize !== undefined && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span title="Encrypted size on disk">
-                            {formatBytes(entry.storedSize)} enc
-                          </span>
-                        </>
-                      )}
                     </div>
                   </button>
                   <Button
@@ -932,7 +753,7 @@ export function NodeHistorySidebar({
                     size="icon-xs"
                     aria-label={`Delete version from ${formatTimestamp(entry.timestamp)}`}
                     onClick={() => void deleteVersion(entry.hash)}
-                    className="shrink-0 hover:text-destructive"
+                    className="shrink-0 opacity-60 hover:text-destructive hover:opacity-100"
                   >
                     <PikaIcon icon={DeleteDustbin01Icon} aria-hidden="true" />
                   </Button>
@@ -943,8 +764,8 @@ export function NodeHistorySidebar({
         )}
       </div>
 
-      <div className="shrink-0 border-t border-border/70 px-3 py-2 text-[10px] text-muted-foreground">
-        Encrypted locally in <span className="font-mono">.threadboard/history</span>
+      <div className="shrink-0 border-t border-border/70 px-3 py-2 text-[11px] text-muted-foreground">
+        Saved privately on this device
       </div>
     </aside>
   );
