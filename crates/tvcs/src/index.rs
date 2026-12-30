@@ -529,6 +529,7 @@ impl VaultIndex {
         Ok(FileLinksResult {
             outgoing: links.outgoing.get(&clean).cloned().unwrap_or_default(),
             backlinks: links.backlinks.get(&clean).cloned().unwrap_or_default(),
+            path: clean,
         })
     }
 
@@ -756,9 +757,9 @@ fn rebuild_backlinks(
     let mut by_stem: HashMap<String, String> = HashMap::new();
     for (path, meta) in &manifest.files {
         let lower_path = path.to_lowercase();
-        let no_ext = strip_vault_ext(&lower_path);
+        let no_ext = strip_vault_ext(&lower_path).to_string();
         by_stem.insert(lower_path, path.clone());
-        by_stem.insert(no_ext.to_string(), path.clone());
+        by_stem.insert(no_ext, path.clone());
         by_stem.entry(meta.title.to_lowercase()).or_insert_with(|| path.clone());
     }
 
