@@ -32,6 +32,11 @@ import {
   vaultIndexUpdateFile,
 } from "@/lib/vault-index-native";
 import {
+  isVaultFsNativeAvailable,
+  vaultWatchStart,
+  vaultWatchStop,
+} from "@/lib/vault-fs-native";
+import {
   clearNodeHistory,
   deleteNodeVersion as deleteEncryptedNodeVersion,
   forceAddNodeVersion,
@@ -3930,6 +3935,7 @@ export const HISTORY_INDEX_FILE_NAME = VERSION_INDEX_FILE_NAME;
 export const HISTORY_DISPLAY_DIR = ".threadboard/history";
 
 const ABSOLUTE_OS_PATH_RE = /^([a-zA-Z]:[\\/]|\/)/;
+let activeNativeWatchRoot: string | null = null;
 
 export function getAbsoluteVaultPath(): string | null {
   const candidate = (runtime?.cachedConfig?.vaultPath || runtime?.vaultPath || "").trim();
@@ -3953,6 +3959,12 @@ export function ensureVersionMaintenance(): void {
       // Non-fatal: native Rust index sync runs silently in background.
     });
   }
+  if (absVaultPath && isVaultFsNativeAvailable() && activeNativeWatchRoot !== absVaultPath) {
+    activeNativeWatchRoot = absVaultPath;
+    void vaultWatchStart(absVaultPath).catch(() => {
+      if (activeNativeWatchRoot === absVaultPath) activeNativeWatchRoot = null;
+    });
+  }
   const ctx = getVersionManagerContext();
   if (!ctx || isVersionMaintenanceActive(ctx.vaultId)) return;
   startVersionMaintenance(ctx, async (relPath) => {
@@ -3966,6 +3978,12 @@ export function ensureVersionMaintenance(): void {
 }
 
 export function stopActiveVersionMaintenance(): void {
+  if (activeNativeWatchRoot && isVaultFsNativeAvailable()) {
+    activeNativeWatchRoot = null;
+    void vaultWatchStop().catch(() => {
+      // Non-fatal: ignore watcher stop errors during teardown.
+    });
+  }
   if (runtime) stopVersionMaintenance(runtime.vaultId);
 }
 

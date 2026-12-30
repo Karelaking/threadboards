@@ -13,6 +13,7 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::crypto::blake3_hex;
@@ -231,6 +232,7 @@ impl VaultIndex {
 
         let mut indexed = 0usize;
         let mut skipped_unchanged = 0usize;
+        let mut to_read: Vec<(String, PathBuf, u64, u64)> = Vec::new();
 
         for (rel, abs, size, mtime_ms) in disk_files {
             seen.insert(rel.clone());
@@ -241,10 +243,19 @@ impl VaultIndex {
                     continue;
                 }
             }
-            let raw = match fs::read_to_string(&abs) {
-                Ok(text) => text,
-                Err(_) => continue,
-            };
+            to_read.push((rel, abs, size, mtime_ms));
+        }
+
+        // Read modified/new Markdown files in parallel across CPU cores via rayon.
+        let loaded_docs: Vec<(String, String, u64, u64)> = to_read
+            .par_iter()
+            .filter_map(|(rel, abs, size, mtime_ms)| {
+                let raw = fs::read_to_string(abs).ok()?;
+                Some((rel.clone(), raw, *size, *mtime_ms))
+            })
+            .collect();
+
+        for (rel, raw, size, mtime_ms) in loaded_docs {
             index_single_content(
                 &rel,
                 &raw,
@@ -335,6 +346,78 @@ impl VaultIndex {
         let links = rebuild_backlinks(&manifest, raw_links.outgoing);
         let tags = rebuild_tags(&manifest);
         self.save_all(&manifest, &search, &links, &tags)
+    }
+
+    /// Updates and removes a batch of changed paths in one atomic index write pass.
+    pub fn batch_update(&self, updated: &[String], removed: &[String]) -> TvcsResult<IndexSyncReport> {
+        if updated.is_empty() && removed.is_empty() {
+            let manifest = self.load_manifest();
+            return Ok(IndexSyncReport {
+                total_files: manifest.files.len(),
+                indexed: 0,
+                skipped_unchanged: 0,
+                removed: 0,
+            });
+        }
+        fs::create_dir_all(&self.index_dir)?;
+        let mut manifest = self.load_manifest();
+        let mut search = self.load_search();
+        let mut raw_links = self.load_links();
+
+        let loaded: Vec<(String, String, u64, u64)> = updated
+            .par_iter()
+            .filter_map(|rel| {
+                let clean = normalize_rel_path(rel).ok()?;
+                if !is_indexable_markdown(&clean) {
+                    return None;
+                }
+                let abs = self.root.join(&clean);
+                let meta = fs::metadata(&abs).ok()?;
+                if !meta.is_file() {
+                    return None;
+                }
+                let raw = fs::read_to_string(&abs).ok()?;
+                Some((
+                    clean,
+                    raw,
+                    meta.len(),
+                    system_time_ms(meta.modified().ok()),
+                ))
+            })
+            .collect();
+
+        let indexed = loaded.len();
+        for (clean, raw, size, mtime_ms) in loaded {
+            index_single_content(
+                &clean,
+                &raw,
+                size,
+                mtime_ms,
+                &mut manifest,
+                &mut search,
+                &mut raw_links.outgoing,
+            );
+        }
+
+        let mut removed_count = 0usize;
+        for rel in removed {
+            if let Ok(clean) = normalize_rel_path(rel) {
+                remove_path_from_indexes(&clean, &mut manifest, &mut search, &mut raw_links.outgoing);
+                removed_count += 1;
+            }
+        }
+
+        manifest.updated_at_ms = now_ms();
+        let links = rebuild_backlinks(&manifest, raw_links.outgoing);
+        let tags = rebuild_tags(&manifest);
+        self.save_all(&manifest, &search, &links, &tags)?;
+
+        Ok(IndexSyncReport {
+            total_files: manifest.files.len(),
+            indexed,
+            skipped_unchanged: 0,
+            removed: removed_count,
+        })
     }
 
     /// Returns lightweight metadata for all indexed files (reads only `manifest.json`).

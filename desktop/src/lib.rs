@@ -3,6 +3,7 @@ mod tvcs_commands;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(tvcs_commands::WatcherState::default())
         .invoke_handler(tauri::generate_handler![
             tvcs_commands::tvcs_capture,
             tvcs_commands::tvcs_capture_file,
@@ -26,6 +27,15 @@ pub fn run() {
             tvcs_commands::vault_index_graph,
             tvcs_commands::vault_index_tags,
             tvcs_commands::vault_index_stats,
+            tvcs_commands::vault_read_file_native,
+            tvcs_commands::vault_read_files_batch_native,
+            tvcs_commands::vault_write_file_native,
+            tvcs_commands::vault_create_file_native,
+            tvcs_commands::vault_rename_move_native,
+            tvcs_commands::vault_delete_entry_native,
+            tvcs_commands::vault_list_folders_native,
+            tvcs_commands::vault_watch_start,
+            tvcs_commands::vault_watch_stop,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Threadboard");

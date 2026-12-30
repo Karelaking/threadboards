@@ -7,14 +7,21 @@
 pub mod crypto;
 pub mod diff;
 pub mod error;
+pub mod fs_ops;
 pub mod index;
 pub mod model;
 pub mod store;
+pub mod watcher;
 
 pub use diff::{
     compute_text_diff, DiffHunk, DiffLine, DiffLineKind, DiffWordSegment, TextDiffResult,
 };
 pub use error::{TvcsError, TvcsResult};
+pub use fs_ops::{
+    resolve_safe_path, validate_rel_path, vault_create_file, vault_delete_entry,
+    vault_list_folders, vault_read_file, vault_read_files_batch, vault_rename_move,
+    vault_write_file, VaultFileReadResult, VaultWriteOptions, VaultWriteResult,
+};
 pub use index::{
     FileLinksResult, GraphEdge, IndexSearchHit, IndexStats, IndexSyncReport, IndexedFileKind,
     IndexedFileMeta, TagCount, VaultGraphSnapshot, VaultIndex,
@@ -24,6 +31,7 @@ pub use model::{
     TreeEntry, TreeEntryKind, TreeObject, VerifyReport,
 };
 pub use store::{TvcsOptions, TvcsStore};
+pub use watcher::{VaultChangeBatch, VaultWatcher, VaultWatcherOptions};
 
 #[cfg(test)]
 mod tests {

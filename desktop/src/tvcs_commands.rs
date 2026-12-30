@@ -1,8 +1,17 @@
+use std::sync::Mutex;
+
+use tauri::{AppHandle, Emitter, State};
 use tvcs::{
-    compute_text_diff, FileLinksResult, FileVersionEntry, GcReport, IndexSearchHit, IndexStats,
-    IndexSyncReport, IndexedFileMeta, SnapshotRecord, SnapshotTrigger, StoreStats, TagCount,
-    TextDiffResult, TvcsOptions, TvcsStore, VaultGraphSnapshot, VaultIndex, VerifyReport,
+    compute_text_diff, vault_create_file, vault_delete_entry, vault_list_folders,
+    vault_read_file, vault_read_files_batch, vault_rename_move, vault_write_file,
+    FileLinksResult, FileVersionEntry, GcReport, IndexSearchHit, IndexStats, IndexSyncReport,
+    IndexedFileMeta, SnapshotRecord, SnapshotTrigger, StoreStats, TagCount, TextDiffResult,
+    TvcsOptions, TvcsStore, VaultFileReadResult, VaultGraphSnapshot, VaultIndex, VaultWatcher,
+    VaultWatcherOptions, VaultWriteOptions, VaultWriteResult, VerifyReport,
 };
+
+#[derive(Default)]
+pub struct WatcherState(pub Mutex<Option<VaultWatcher>>);
 
 fn open_store(root: &str, encrypt: Option<bool>) -> Result<TvcsStore, String> {
     let opts = TvcsOptions {
@@ -303,4 +312,127 @@ pub async fn vault_index_stats(root: String) -> Result<IndexStats, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_read_file_native(
+    root: String,
+    rel_path: String,
+) -> Result<VaultFileReadResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        vault_read_file(&root, &rel_path).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_read_files_batch_native(
+    root: String,
+    rel_paths: Vec<String>,
+) -> Result<Vec<VaultFileReadResult>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        vault_read_files_batch(&root, &rel_paths).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_write_file_native(
+    root: String,
+    rel_path: String,
+    content: String,
+    options: Option<VaultWriteOptions>,
+) -> Result<VaultWriteResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        vault_write_file(&root, &rel_path, &content, options.unwrap_or_default())
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_create_file_native(
+    root: String,
+    rel_path: String,
+    content: String,
+    encrypt_history: Option<bool>,
+) -> Result<VaultWriteResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        vault_create_file(&root, &rel_path, &content, encrypt_history.unwrap_or(true))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_rename_move_native(
+    root: String,
+    from_rel: String,
+    to_rel: String,
+    encrypt_history: Option<bool>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        vault_rename_move(&root, &from_rel, &to_rel, encrypt_history.unwrap_or(true))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_delete_entry_native(
+    root: String,
+    rel_path: String,
+    encrypt_history: Option<bool>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        vault_delete_entry(&root, &rel_path, encrypt_history.unwrap_or(true))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_list_folders_native(root: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        vault_list_folders(&root).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_watch_start(
+    app: AppHandle,
+    state: State<'_, WatcherState>,
+    root: String,
+    debounce_ms: Option<u64>,
+    encrypt_history: Option<bool>,
+) -> Result<(), String> {
+    let mut guard = state.0.lock().map_err(|e| e.to_string())?;
+    // Stop any previous watcher cleanly before starting a new one.
+    let _ = guard.take();
+    let opts = VaultWatcherOptions {
+        debounce_ms: debounce_ms.unwrap_or(350),
+        encrypt_history: encrypt_history.unwrap_or(true),
+        ..Default::default()
+    };
+    let watcher = VaultWatcher::start(&root, opts, move |batch| {
+        let _ = app.emit("vault:changed", batch);
+    })
+    .map_err(|e| e.to_string())?;
+    *guard = Some(watcher);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn vault_watch_stop(state: State<'_, WatcherState>) -> Result<(), String> {
+    let mut guard = state.0.lock().map_err(|e| e.to_string())?;
+    let _ = guard.take();
+    Ok(())
 }
