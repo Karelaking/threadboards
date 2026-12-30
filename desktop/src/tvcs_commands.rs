@@ -2,14 +2,15 @@ use std::sync::Mutex;
 
 use tauri::{AppHandle, Emitter, State};
 use tvcs::{
-    compute_text_diff, db_eval_formula_batch, db_parse_csv, db_query_view, vault_create_file,
-    vault_delete_entry, vault_list_folders, vault_read_file, vault_read_files_batch,
-    vault_rename_move, vault_write_file, DbCsvParseResult, DbFormulaBatchRequest,
+    compute_barnes_hut_layout, compute_text_diff, db_eval_formula_batch, db_parse_csv,
+    db_query_view, extract_canvas_summary, vault_create_file, vault_delete_entry,
+    vault_list_folders, vault_read_file, vault_read_files_batch, vault_rename_move,
+    vault_write_file, CanvasSummary, DbCsvParseResult, DbFormulaBatchRequest,
     DbFormulaBatchResponse, DbQueryRequest, DbQueryResponse, FileLinksResult, FileVersionEntry,
-    GcReport, IndexSearchHit, IndexStats, IndexSyncReport, IndexedFileMeta, SnapshotRecord,
-    SnapshotTrigger, StoreStats, TagCount, TextDiffResult, TvcsOptions, TvcsStore,
-    VaultFileReadResult, VaultGraphSnapshot, VaultIndex, VaultWatcher, VaultWatcherOptions,
-    VaultWriteOptions, VaultWriteResult, VerifyReport,
+    GcReport, GraphLayoutRequest, GraphLayoutResponse, IndexSearchHit, IndexStats, IndexSyncReport,
+    IndexedFileMeta, SnapshotRecord, SnapshotTrigger, StoreStats, TagCount, TextDiffResult,
+    TvcsOptions, TvcsStore, VaultFileReadResult, VaultGraphSnapshot, VaultIndex, VaultWatcher,
+    VaultWatcherOptions, VaultWriteOptions, VaultWriteResult, VerifyReport,
 };
 
 #[derive(Default)]
@@ -458,6 +459,22 @@ pub async fn db_eval_formula_batch_native(
 #[tauri::command]
 pub async fn db_parse_csv_native(input: String) -> Result<DbCsvParseResult, String> {
     tauri::async_runtime::spawn_blocking(move || db_parse_csv(&input))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn graph_layout_barnes_hut(
+    req: GraphLayoutRequest,
+) -> Result<GraphLayoutResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || compute_barnes_hut_layout(&req))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn canvas_extract_summary(raw: String) -> Result<CanvasSummary, String> {
+    tauri::async_runtime::spawn_blocking(move || extract_canvas_summary(&raw))
         .await
         .map_err(|e| e.to_string())
 }

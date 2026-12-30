@@ -39,6 +39,8 @@ pub fn run() {
             tvcs_commands::db_query_view_native,
             tvcs_commands::db_eval_formula_batch_native,
             tvcs_commands::db_parse_csv_native,
+            tvcs_commands::graph_layout_barnes_hut,
+            tvcs_commands::canvas_extract_summary,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Threadboard");

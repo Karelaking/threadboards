@@ -4,16 +4,19 @@
 //! encryption at rest, Merkle trees for folder deduplication, automatic rename
 //! tracking, and full non-truncated Patience + Myers diffs.
 
+pub mod canvas_ops;
 pub mod crypto;
 pub mod db_engine;
 pub mod diff;
 pub mod error;
 pub mod fs_ops;
+pub mod graph_layout;
 pub mod index;
 pub mod model;
 pub mod store;
 pub mod watcher;
 
+pub use canvas_ops::{extract_canvas_summary, CanvasBounds, CanvasSummary};
 pub use db_engine::{
     db_eval_formula_batch, db_parse_csv, db_query_view, DbCalcResult, DbColCalcRequest,
     DbCsvParseResult, DbFilterNode, DbFormulaBatchRequest, DbFormulaBatchResponse, DbGroupBucket,
@@ -27,6 +30,10 @@ pub use fs_ops::{
     resolve_safe_path, validate_rel_path, vault_create_file, vault_delete_entry,
     vault_list_folders, vault_read_file, vault_read_files_batch, vault_rename_move,
     vault_write_file, VaultFileReadResult, VaultWriteOptions, VaultWriteResult,
+};
+pub use graph_layout::{
+    compute_barnes_hut_layout, GraphLayoutRequest, GraphLayoutResponse, LayoutLinkInput,
+    LayoutNodeInput, LayoutNodePosition,
 };
 pub use index::{
     FileLinksResult, GraphEdge, IndexSearchHit, IndexStats, IndexSyncReport, IndexedFileKind,
