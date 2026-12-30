@@ -12,6 +12,7 @@ pub mod error;
 pub mod fs_ops;
 pub mod graph_layout;
 pub mod index;
+pub mod markdown;
 pub mod model;
 pub mod store;
 pub mod watcher;
@@ -38,6 +39,10 @@ pub use graph_layout::{
 pub use index::{
     FileLinksResult, GraphEdge, IndexSearchHit, IndexStats, IndexSyncReport, IndexedFileKind,
     IndexedFileMeta, TagCount, VaultGraphSnapshot, VaultIndex,
+};
+pub use markdown::{
+    analyze_markdown, store_vault_asset_dedup, AssetStoreResult, MarkdownAnalysis,
+    MarkdownHeading,
 };
 pub use model::{
     FileChange, FileVersionEntry, GcReport, SnapshotRecord, SnapshotTrigger, StoreStats,

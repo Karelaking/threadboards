@@ -55,6 +55,48 @@ export async function graphLayoutBarnesHut(
   return invoke<NativeGraphLayoutResponse>("graph_layout_barnes_hut", { req });
 }
 
+export interface NativeMarkdownHeading {
+  level: number;
+  text: string;
+  line: number;
+}
+
+export interface NativeMarkdownAnalysis {
+  word_count: number;
+  char_count: number;
+  line_count: number;
+  reading_minutes: number;
+  tasks_total: number;
+  tasks_done: number;
+  code_blocks: number;
+  headings: NativeMarkdownHeading[];
+  tags: string[];
+  frontmatter: Record<string, string>;
+}
+
+export interface NativeAssetStoreResult {
+  rel_path: string;
+  hash: string;
+  size: number;
+  deduplicated: boolean;
+}
+
 export async function canvasExtractSummary(raw: string): Promise<NativeCanvasSummary> {
   return invoke<NativeCanvasSummary>("canvas_extract_summary", { raw });
+}
+
+export async function markdownAnalyzeNative(raw: string): Promise<NativeMarkdownAnalysis> {
+  return invoke<NativeMarkdownAnalysis>("markdown_analyze_native", { raw });
+}
+
+export async function assetStoreDedupNative(
+  root: string,
+  bytes: Uint8Array,
+  extension: string,
+): Promise<NativeAssetStoreResult> {
+  return invoke<NativeAssetStoreResult>("asset_store_dedup_native", {
+    root,
+    bytes: Array.from(bytes),
+    extension,
+  });
 }

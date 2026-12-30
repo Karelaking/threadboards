@@ -2,13 +2,14 @@ use std::sync::Mutex;
 
 use tauri::{AppHandle, Emitter, State};
 use tvcs::{
-    compute_barnes_hut_layout, compute_text_diff, db_eval_formula_batch, db_parse_csv,
-    db_query_view, extract_canvas_summary, vault_create_file, vault_delete_entry,
-    vault_list_folders, vault_read_file, vault_read_files_batch, vault_rename_move,
-    vault_write_file, CanvasSummary, DbCsvParseResult, DbFormulaBatchRequest,
-    DbFormulaBatchResponse, DbQueryRequest, DbQueryResponse, FileLinksResult, FileVersionEntry,
-    GcReport, GraphLayoutRequest, GraphLayoutResponse, IndexSearchHit, IndexStats, IndexSyncReport,
-    IndexedFileMeta, SnapshotRecord, SnapshotTrigger, StoreStats, TagCount, TextDiffResult,
+    analyze_markdown, compute_barnes_hut_layout, compute_text_diff, db_eval_formula_batch,
+    db_parse_csv, db_query_view, extract_canvas_summary, store_vault_asset_dedup,
+    vault_create_file, vault_delete_entry, vault_list_folders, vault_read_file,
+    vault_read_files_batch, vault_rename_move, vault_write_file, AssetStoreResult, CanvasSummary,
+    DbCsvParseResult, DbFormulaBatchRequest, DbFormulaBatchResponse, DbQueryRequest,
+    DbQueryResponse, FileLinksResult, FileVersionEntry, GcReport, GraphLayoutRequest,
+    GraphLayoutResponse, IndexSearchHit, IndexStats, IndexSyncReport, IndexedFileMeta,
+    MarkdownAnalysis, SnapshotRecord, SnapshotTrigger, StoreStats, TagCount, TextDiffResult,
     TvcsOptions, TvcsStore, VaultFileReadResult, VaultGraphSnapshot, VaultIndex, VaultWatcher,
     VaultWatcherOptions, VaultWriteOptions, VaultWriteResult, VerifyReport,
 };
@@ -477,4 +478,24 @@ pub async fn canvas_extract_summary(raw: String) -> Result<CanvasSummary, String
     tauri::async_runtime::spawn_blocking(move || extract_canvas_summary(&raw))
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn markdown_analyze_native(raw: String) -> Result<MarkdownAnalysis, String> {
+    tauri::async_runtime::spawn_blocking(move || analyze_markdown(&raw))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn asset_store_dedup_native(
+    root: String,
+    bytes: Vec<u8>,
+    extension: String,
+) -> Result<AssetStoreResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        store_vault_asset_dedup(&root, &bytes, &extension).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
