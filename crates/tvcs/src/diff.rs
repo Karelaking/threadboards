@@ -158,7 +158,7 @@ fn find_unique_anchors(
     }
 
     let mut matches: Vec<(usize, usize)> = Vec::new();
-    for (i, &line) in a.iter().enumerate().take(a1).skip(a0) {
+    for &line in a.iter().take(a1).skip(a0) {
         if let (Some(Some(pos_a)), Some(Some(pos_b))) = (counts_a.get(line), counts_b.get(line)) {
             matches.push((*pos_a, *pos_b));
         }
