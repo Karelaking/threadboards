@@ -1,5 +1,4 @@
 import { isCanvasFilePath } from "@/lib/modus-canvas";
-import { isDatabaseFilePath } from "@/lib/modus-db";
 import { safeJsonParseObject } from "@/lib/utils";
 
 const MAX_STRUCTURED_JSON_CHARS = 25 * 1024 * 1024;
@@ -72,14 +71,7 @@ export type SnippetBlockKind =
   | "bookmark"
   | "tags";
 
-export type InlineRunKind =
-  | "text"
-  | "bold"
-  | "italic"
-  | "strike"
-  | "code"
-  | "link"
-  | "wikilink";
+export type InlineRunKind = "text" | "bold" | "italic" | "strike" | "code" | "link" | "wikilink";
 
 export interface VisualInlineRun {
   kind: InlineRunKind;
@@ -751,11 +743,7 @@ export function rankFileSearchMatch(
     }
   }
 
-  const snippetSource: "body" | "tags" | null = anyInBody
-    ? "body"
-    : anyInMetaOnly
-      ? "tags"
-      : null;
+  const snippetSource: "body" | "tags" | null = anyInBody ? "body" : anyInMetaOnly ? "tags" : null;
 
   return {
     matched: true,
@@ -943,7 +931,12 @@ export function findSearchSnippet(
     bestLine.kind === "calendar" ||
     bestLine.kind === "chart" ||
     bestLine.kind === "bookmark"
-      ? [{ kind: bestLine.kind === "code" ? ("code" as const) : ("text" as const), text: bestLine.plainText }]
+      ? [
+          {
+            kind: bestLine.kind === "code" ? ("code" as const) : ("text" as const),
+            text: bestLine.plainText,
+          },
+        ]
       : parseInlineRuns(bestLine.rawInline);
 
   const highlightTerms =

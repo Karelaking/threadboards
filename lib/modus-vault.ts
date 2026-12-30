@@ -24,13 +24,30 @@ import {
 import { buildVaultGraph, type VaultGraphData } from "@/lib/modus-graph";
 import { getPageIcon } from "@/lib/modus-page-style";
 import { generatePageId, isPageIdFileName } from "@/lib/modus-routes";
-import { computeContentSha256, publishVaultSyncEvent } from "@/lib/vault-sync-channel";
+import { publishVaultSyncEvent } from "@/lib/vault-sync-channel";
+import {
+  clearNodeHistory,
+  deleteNodeVersion as deleteEncryptedNodeVersion,
+  forceAddNodeVersion,
+  isVersionMaintenanceActive,
+  listNodeVersions as listEncryptedNodeVersions,
+  readNodeVersion as readEncryptedNodeVersion,
+  recordNodeVersion as recordEncryptedNodeVersion,
+  renameNodeHistory as renameEncryptedNodeHistory,
+  startVersionMaintenance,
+  stopVersionMaintenance,
+  VERSION_INDEX_FILE_NAME,
+  type NodeVersionEntry,
+  type VersionManagerContext,
+} from "@/lib/vault-version-manager";
 import {
   hasDisallowedBinaryControlChars,
   isSafeVaultPath,
   isSafeVaultSegment,
   safeJsonParseObject,
 } from "@/lib/utils";
+
+export type { NodeVersionEntry } from "@/lib/vault-version-manager";
 
 export type VaultStorageMode = "filesystem";
 
@@ -2285,6 +2302,9 @@ export async function loadVaultSnapshot(): Promise<VaultConnectionState> {
     if (runtime?.vaultId === activeVaultId) {
       runtime.cachedPermissionState = writePerm;
     }
+    if (writePerm === "granted") {
+      ensureVersionMaintenance();
+    }
 
     if (activeRuntime.dirHandle && readPerm === "granted") {
       if (writePerm === "granted") {
@@ -2709,6 +2729,7 @@ export async function disconnectVault(): Promise<void> {
       snapshotLoadInFlight = null;
     }
   }
+  stopActiveVersionMaintenance();
   runtime = null;
   await idbDelete(STORE_SESSION, ACTIVE_VAULT_KEY);
 }
@@ -2811,8 +2832,11 @@ export async function saveVaultFile(
     runtime.cachedSyncSource = "disk";
 
     if (canWriteDisk && savedMeta && runtime.dirHandle) {
-      void recordNoteVersionSnapshot(clean, safeContent, { manual: false }).catch(() => {
-        // Non-fatal: history snapshots must never block or fail note saves.
+      void recordNodeVersionSnapshot(clean, safeContent, {
+        manual: false,
+        wordCount: stats.wordCount,
+      }).catch(() => {
+        // Non-fatal: history snapshots must never block or fail node saves.
       });
     }
 
@@ -3088,6 +3112,13 @@ export async function applyRemoteVaultChange(change: {
   if (updatedCache) {
     scheduleManagedMapPersist(updatedCache.files);
   }
+  void recordNodeVersionSnapshot(safePath, safeContent, {
+    manual: false,
+    wordCount: stats.wordCount,
+  }).catch(() => {
+    // Non-fatal: history snapshots must never block P2P sync.
+  });
+
   publishVaultSyncEvent({
     type: "file-saved",
     vaultId: activeVaultId,
@@ -3674,6 +3705,10 @@ export async function renameOrMoveVaultNote(
   if (canWrite && (updatedCache?.files ?? runtime.cachedFiles)) {
     scheduleManagedMapPersist(updatedCache?.files ?? runtime.cachedFiles ?? []);
   }
+  void renameNodeVersionHistory(cleanOld, cleanNext).catch(() => {
+    // Non-fatal: history snapshots must never block rename/move.
+  });
+
   publishVaultSyncEvent({
     type: "file-renamed",
     vaultId: activeVaultId,
@@ -3853,226 +3888,118 @@ export function buildVaultTree(files: VaultFileRecord[], folders: string[]): Vau
 }
 
 // ============================================================================
-// Content-Addressed Note Version History (.threadboard/history/)
-// Stores SHA-256 hashes & deduplicated Markdown snapshots directly inside the
-// local vault's `.threadboard/history/` folder instead of bloating IndexedDB.
+// Encrypted Content-Addressed Node Version History (.threadboard/history/)
+// Inspired by Obsidian's File Recovery + Sync encryption: compressed, AES-256-GCM
+// sealed snapshots stored inside the vault instead of raw Markdown or IndexedDB.
+// Covers every vault node (notes, canvases, databases) and preserves history
+// across renames, moves, and deletions.
 // ============================================================================
 
 export const HISTORY_DIR_NAME = "history";
 export const HISTORY_OBJECTS_DIR_NAME = "objects";
-export const HISTORY_INDEX_FILE_NAME = "index.json";
+export const HISTORY_INDEX_FILE_NAME = VERSION_INDEX_FILE_NAME;
 export const HISTORY_DISPLAY_DIR = ".threadboard/history";
-const HISTORY_MAX_VERSIONS_PER_NOTE = 30;
-const HISTORY_AUTO_THROTTLE_MS = 60_000;
-const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 
-export interface NoteVersionEntry {
-  hash: string;
-  timestamp: string;
-  size: number;
-  wordCount: number;
-  label?: string;
-}
-
-interface NoteHistoryIndex {
-  schemaVersion: 1;
-  notes: Record<string, NoteVersionEntry[]>;
-}
-
-const lastAutoSnapshotMsByPath = new Map<string, number>();
-
-async function getHistoryDirs(
-  root: DirHandleWithPermissions,
-  create: boolean,
-): Promise<{ historyDir: DirHandleWithPermissions; objectsDir: DirHandleWithPermissions } | null> {
-  try {
-    const modusDir = (await root.getDirectoryHandle(CONFIG_DIR_NAME, {
-      create,
-    })) as DirHandleWithPermissions;
-    const historyDir = (await modusDir.getDirectoryHandle(HISTORY_DIR_NAME, {
-      create,
-    })) as DirHandleWithPermissions;
-    const objectsDir = (await historyDir.getDirectoryHandle(HISTORY_OBJECTS_DIR_NAME, {
-      create,
-    })) as DirHandleWithPermissions;
-    return { historyDir, objectsDir };
-  } catch {
-    return null;
-  }
-}
-
-async function readHistoryIndex(historyDir: DirHandleWithPermissions): Promise<NoteHistoryIndex> {
-  try {
-    const fh = await historyDir.getFileHandle(HISTORY_INDEX_FILE_NAME, { create: false });
-    const file = await fh.getFile();
-    const parsed = safeJsonParseObject(await file.text());
-    if (!parsed || !parsed.notes || typeof parsed.notes !== "object") {
-      return { schemaVersion: 1, notes: {} };
-    }
-    return {
-      schemaVersion: 1,
-      notes: parsed.notes as Record<string, NoteVersionEntry[]>,
-    };
-  } catch {
-    return { schemaVersion: 1, notes: {} };
-  }
-}
-
-async function writeHistoryIndex(
-  historyDir: DirHandleWithPermissions,
-  index: NoteHistoryIndex,
-): Promise<void> {
-  const fh = await historyDir.getFileHandle(HISTORY_INDEX_FILE_NAME, { create: true });
-  const writable = await fh.createWritable();
-  await writable.write(JSON.stringify(index, null, 2));
-  await writable.close();
-}
-
-async function deleteHistoryObjectIfUnused(
-  objectsDir: DirHandleWithPermissions,
-  index: NoteHistoryIndex,
-  hash: string,
-): Promise<void> {
-  if (!SHA256_HEX_RE.test(hash)) return;
-  const stillUsed = Object.values(index.notes).some((entries) =>
-    entries.some((entry) => entry.hash === hash),
-  );
-  if (stillUsed) return;
-  try {
-    await objectsDir.removeEntry(`${hash}.md`);
-  } catch {
-    // Ignore if already removed
-  }
-}
-
-function getActiveDiskHandle(): DirHandleWithPermissions | null {
+export function getVersionManagerContext(): VersionManagerContext | null {
   if (!runtime?.dirHandle || runtime.cachedPermissionState !== "granted") return null;
-  return runtime.dirHandle;
+  return { root: runtime.dirHandle, vaultId: runtime.vaultId };
+}
+
+export function ensureVersionMaintenance(): void {
+  const ctx = getVersionManagerContext();
+  if (!ctx || isVersionMaintenanceActive(ctx.vaultId)) return;
+  startVersionMaintenance(ctx, async (relPath) => {
+    try {
+      const data = await readTextFileFromDisk(ctx.root as DirHandleWithPermissions, relPath);
+      return data?.content ?? null;
+    } catch {
+      return null;
+    }
+  });
+}
+
+export function stopActiveVersionMaintenance(): void {
+  if (runtime) stopVersionMaintenance(runtime.vaultId);
+}
+
+export async function recordNodeVersionSnapshot(
+  relPath: string,
+  content: string,
+  options?: { manual?: boolean; label?: string; force?: boolean; wordCount?: number },
+): Promise<NodeVersionEntry | null> {
+  const ctx = getVersionManagerContext();
+  if (!ctx) return null;
+  return recordEncryptedNodeVersion(ctx, relPath, content, options);
 }
 
 export async function recordNoteVersionSnapshot(
   relPath: string,
   content: string,
   options?: { manual?: boolean; label?: string },
-): Promise<NoteVersionEntry | null> {
-  const root = getActiveDiskHandle();
-  if (!root) return null;
-
-  const clean = assertSafeVaultPath(relPath);
-  const manual = Boolean(options?.manual);
-  const nowMs = Date.now();
-
-  if (!manual) {
-    const lastMs = lastAutoSnapshotMsByPath.get(clean) ?? 0;
-    if (nowMs - lastMs < HISTORY_AUTO_THROTTLE_MS) return null;
-  }
-
-  const hash = await computeContentSha256(content);
-  const dirs = await getHistoryDirs(root, true);
-  if (!dirs) return null;
-
-  const index = await readHistoryIndex(dirs.historyDir);
-  const existing = index.notes[clean] ?? [];
-  const latest = existing[0];
-  const cleanLabel = options?.label?.trim().slice(0, 60) || undefined;
-
-  if (latest && latest.hash === hash && !cleanLabel) {
-    lastAutoSnapshotMsByPath.set(clean, nowMs);
-    return latest;
-  }
-
-  // Write deduplicated object file only if it does not already exist
-  const objectFileName = `${hash}.md`;
-  let objectExists = false;
-  try {
-    await dirs.objectsDir.getFileHandle(objectFileName, { create: false });
-    objectExists = true;
-  } catch {
-    objectExists = false;
-  }
-  if (!objectExists) {
-    const objHandle = await dirs.objectsDir.getFileHandle(objectFileName, { create: true });
-    const writable = await objHandle.createWritable();
-    await writable.write(content);
-    await writable.close();
-  }
-
-  const stats = computeVaultFileStats(clean, content);
-  const entry: NoteVersionEntry = {
-    hash,
-    timestamp: new Date(nowMs).toISOString(),
-    size: new TextEncoder().encode(content).byteLength,
-    wordCount: stats.wordCount,
-    ...(cleanLabel ? { label: cleanLabel } : {}),
-  };
-
-  const nextEntries = [
-    entry,
-    ...existing.filter((item) => item.hash !== hash || Boolean(item.label)),
-  ];
-  const kept = nextEntries.slice(0, HISTORY_MAX_VERSIONS_PER_NOTE);
-  const removed = nextEntries.slice(HISTORY_MAX_VERSIONS_PER_NOTE);
-  index.notes[clean] = kept;
-  await writeHistoryIndex(dirs.historyDir, index);
-  lastAutoSnapshotMsByPath.set(clean, nowMs);
-
-  for (const old of removed) {
-    await deleteHistoryObjectIfUnused(dirs.objectsDir, index, old.hash);
-  }
-  return entry;
+): Promise<NodeVersionEntry | null> {
+  return recordNodeVersionSnapshot(relPath, content, options);
 }
 
-export async function listNoteVersions(
+export async function forceAddNodeVersionSnapshot(
   relPath: string,
-): Promise<{ entries: NoteVersionEntry[]; diskAvailable: boolean }> {
-  const root = getActiveDiskHandle();
-  if (!root) return { entries: [], diskAvailable: false };
+  content: string,
+  label?: string,
+): Promise<NodeVersionEntry | null> {
+  const ctx = getVersionManagerContext();
+  if (!ctx) return null;
+  return forceAddNodeVersion(ctx, relPath, content, label);
+}
 
-  const clean = assertSafeVaultPath(relPath);
-  const dirs = await getHistoryDirs(root, false);
-  if (!dirs) return { entries: [], diskAvailable: true };
+export async function listNodeVersionHistory(relPath: string): Promise<{
+  entries: NodeVersionEntry[];
+  diskAvailable: boolean;
+}> {
+  const ctx = getVersionManagerContext();
+  if (!ctx) return { entries: [], diskAvailable: false };
+  return listEncryptedNodeVersions(ctx, relPath);
+}
 
-  const index = await readHistoryIndex(dirs.historyDir);
-  return { entries: index.notes[clean] ?? [], diskAvailable: true };
+export async function listNoteVersions(relPath: string): Promise<{
+  entries: NodeVersionEntry[];
+  diskAvailable: boolean;
+}> {
+  return listNodeVersionHistory(relPath);
+}
+
+export async function readNodeVersionSnapshot(hash: string): Promise<string | null> {
+  const ctx = getVersionManagerContext();
+  if (!ctx) return null;
+  return readEncryptedNodeVersion(ctx, hash);
 }
 
 export async function readNoteVersionSnapshot(hash: string): Promise<string | null> {
-  if (!SHA256_HEX_RE.test(hash)) return null;
-  const root = getActiveDiskHandle();
-  if (!root) return null;
+  return readNodeVersionSnapshot(hash);
+}
 
-  const dirs = await getHistoryDirs(root, false);
-  if (!dirs) return null;
-
-  try {
-    const fh = await dirs.objectsDir.getFileHandle(`${hash}.md`, { create: false });
-    const file = await fh.getFile();
-    return await file.text();
-  } catch {
-    return null;
-  }
+export async function deleteNodeVersionSnapshot(
+  relPath: string,
+  hash: string,
+): Promise<NodeVersionEntry[]> {
+  const ctx = getVersionManagerContext();
+  if (!ctx) return [];
+  return deleteEncryptedNodeVersion(ctx, relPath, hash);
 }
 
 export async function deleteNoteVersionSnapshot(
   relPath: string,
   hash: string,
-): Promise<NoteVersionEntry[]> {
-  if (!SHA256_HEX_RE.test(hash)) return [];
-  const root = getActiveDiskHandle();
-  if (!root) return [];
+): Promise<NodeVersionEntry[]> {
+  return deleteNodeVersionSnapshot(relPath, hash);
+}
 
-  const clean = assertSafeVaultPath(relPath);
-  const dirs = await getHistoryDirs(root, false);
-  if (!dirs) return [];
+export async function renameNodeVersionHistory(oldPath: string, newPath: string): Promise<void> {
+  const ctx = getVersionManagerContext();
+  if (!ctx) return;
+  await renameEncryptedNodeHistory(ctx, oldPath, newPath);
+}
 
-  const index = await readHistoryIndex(dirs.historyDir);
-  const nextEntries = (index.notes[clean] ?? []).filter((entry) => entry.hash !== hash);
-  if (nextEntries.length > 0) {
-    index.notes[clean] = nextEntries;
-  } else {
-    delete index.notes[clean];
-  }
-  await writeHistoryIndex(dirs.historyDir, index);
-  await deleteHistoryObjectIfUnused(dirs.objectsDir, index, hash);
-  return nextEntries;
+export async function clearAllNodeHistory(): Promise<void> {
+  const ctx = getVersionManagerContext();
+  if (!ctx) return;
+  await clearNodeHistory(ctx);
 }

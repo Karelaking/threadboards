@@ -11,14 +11,10 @@ import {
   PinIcon,
   PlusIcon,
 } from "@pikaicons/core-free";
-import {
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-  type ColumnDef,
-  type ColumnSizingState,
-  type RowSelectionState,
-} from "@tanstack/react-table";
+import { flexRender } from "@tanstack/react-table";
+import { getCoreRowModel, useLegacyTable as useReactTable } from "@tanstack/react-table/legacy";
+import type { LegacyColumnDef as ColumnDef } from "@tanstack/react-table/legacy";
+import type { ColumnSizingState, RowSelectionState } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { Button } from "@/components/ui/button";

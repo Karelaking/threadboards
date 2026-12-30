@@ -655,7 +655,8 @@ export function VaultCommandPalette({
     return base;
   }, [filter, hasQuery, prefs.hiddenSections, prefs.sectionOrder]);
 
-  const renderedSections = visibleSections.flatMap((sectionId) => {
+  type RenderedSection = { id: PaletteSectionId; heading: string; content: React.ReactNode[] };
+  const renderedSections = visibleSections.flatMap<RenderedSection>((sectionId) => {
     if (sectionId === "pinned") {
       if (pinnedCommands.length === 0) return [];
       return [

@@ -6,6 +6,7 @@ import {
   AlertCircleIcon,
   ArrowLeftIcon,
   CheckTickCircleIcon,
+  ClockIcon,
   CodeIcon,
   DatabaseIcon,
   DownloadBarDownIcon,
@@ -32,6 +33,7 @@ export interface VaultDatabaseViewProps {
   onTogglePin: () => void;
   onOpenWikiLink: (target: string) => void;
   onDownloadMarkdown: () => void;
+  onOpenHistory?: () => void;
   onCloseFile?: () => void;
   onCreateStandaloneNote?: (title: string, body: string, folder: string) => Promise<string | null>;
   onUpdateExternalFile?: (relPath: string, nextMarkdown: string) => Promise<void> | void;
@@ -47,6 +49,7 @@ export function VaultDatabaseView({
   onTogglePin,
   onOpenWikiLink,
   onDownloadMarkdown,
+  onOpenHistory,
   onCloseFile,
   onCreateStandaloneNote,
   onUpdateExternalFile,
@@ -163,7 +166,7 @@ export function VaultDatabaseView({
             size="sm"
             aria-pressed={sourceMode}
             onClick={() => setSourceMode((prev) => !prev)}
-            className={`h-8 gap-1.5 px-2.5 text-xs [@media(pointer:coarse)]:min-h-10 ${sourceMode ? "border-brand-purple/50 bg-brand-purple-soft text-brand-purple" : ""}`}
+            className={`h-8 gap-1.5 px-2.5 text-xs pointer-coarse:min-h-10 ${sourceMode ? "border-brand-purple/50 bg-brand-purple-soft text-brand-purple" : ""}`}
           >
             <PikaIcon icon={CodeIcon} className="size-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">{sourceMode ? "Views" : ".db.md"}</span>
@@ -176,12 +179,25 @@ export function VaultDatabaseView({
             aria-pressed={file.pinned}
             title={file.pinned ? "Remove from Favorites" : "Add to Favorites"}
             onClick={onTogglePin}
-            className={`[@media(pointer:coarse)]:size-10 ${
+            className={`pointer-coarse:size-10 ${
               file.pinned ? "bg-brand-purple-soft text-brand-purple" : "text-muted-foreground"
             }`}
           >
             <PikaIcon icon={StarIcon} className="size-4" aria-hidden="true" />
           </Button>
+          {onOpenHistory && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Version history"
+              title="Version history"
+              onClick={onOpenHistory}
+              className="text-muted-foreground pointer-coarse:size-10"
+            >
+              <PikaIcon icon={ClockIcon} className="size-4" aria-hidden="true" />
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -189,7 +205,7 @@ export function VaultDatabaseView({
             aria-label="Download .db.md file"
             title="Download .db.md file"
             onClick={onDownloadMarkdown}
-            className="text-muted-foreground [@media(pointer:coarse)]:size-10"
+            className="text-muted-foreground pointer-coarse:size-10"
           >
             <PikaIcon icon={DownloadBarDownIcon} className="size-4" aria-hidden="true" />
           </Button>
@@ -213,7 +229,7 @@ export function VaultDatabaseView({
                   onChangeMarkdown(nextRaw);
                 }}
                 aria-label="Raw .db.md Markdown source"
-                className="min-h-[28rem] w-full rounded-xl border border-border bg-card p-4 font-mono text-xs leading-relaxed text-foreground outline-none focus-visible:border-brand-purple"
+                className="min-h-112 w-full rounded-xl border border-border bg-card p-4 font-mono text-xs leading-relaxed text-foreground outline-none focus-visible:border-brand-purple"
               />
             </>
           ) : (

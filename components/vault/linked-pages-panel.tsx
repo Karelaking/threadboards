@@ -10,13 +10,17 @@ import {
   LayerThreeIcon,
   LinkChainHorizontalIcon,
   PlusIcon,
+  SearchIcon,
 } from "@pikaicons/core-free";
 
 import { Button } from "@/components/ui/button";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
+import { Input } from "@/components/ui/input";
+import { LinkedPagePeekContent } from "@/components/vault/linked-page-peek";
 import { PageIconView } from "@/components/vault/page-customization";
 import { isCanvasFilePath } from "@/lib/modus-canvas";
 import { isDatabaseFilePath } from "@/lib/modus-db";
-import { splitMarkdownFrontmatter } from "@/lib/modus-page-style";
+import { getBacklinkContext, getNoteExcerpt } from "@/lib/modus-page-excerpt";
 import { getVisiblePageTitle } from "@/lib/modus-routes";
 import type { VaultFileRecord } from "@/lib/modus-vault";
 import { cn } from "cn";
@@ -24,56 +28,25 @@ import { cn } from "cn";
 interface LinkedPagesPanelProps {
   outgoingLinks: readonly VaultFileRecord[];
   backlinks: readonly VaultFileRecord[];
+  currentTitle?: string;
+  currentPath?: string;
+  unresolvedTargets?: readonly string[];
   locked?: boolean;
   onOpenPage: (path: string) => void;
   onOpenLinkDialog?: () => void;
 }
 
-/**
- * Extracts a short, plain-text preview line from a note body, skipping frontmatter,
- * fenced blocks (charts, databases, code), and leading Markdown headings.
- */
-function getNoteExcerpt(content: string): string {
-  const { body } = splitMarkdownFrontmatter(content);
-  const lines = body.split(/\r?\n/);
-  let inFence = false;
-
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (line.startsWith("```")) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence || !line) continue;
-    if (/^#{1,6}\s+/.test(line)) continue;
-    if (/^[-*+]\s*\[[ xX]\]\s*$/.test(line)) continue;
-
-    const cleaned = line
-      .replace(/^[-*+]\s*(\[[ xX]\]\s*)?/, "")
-      .replace(/^>\s*/, "")
-      .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target: string, alias?: string) =>
-        (alias ?? target).trim(),
-      )
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-      .replace(/[*_`~]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-
-    if (cleaned.length > 0) {
-      return cleaned.length > 88 ? `${cleaned.slice(0, 87).trimEnd()}…` : cleaned;
-    }
-  }
-
-  return "";
-}
+type LinkedTab = "all" | "out" | "in";
 
 function LinkedPageCard({
   file,
   direction,
+  context,
   onOpen,
 }: {
   file: VaultFileRecord;
   direction: "out" | "in";
+  context: string;
   onOpen: (path: string) => void;
 }) {
   const isCanvas = isCanvasFilePath(file.path);
@@ -92,89 +65,143 @@ function LinkedPageCard({
     () => (!isCanvas && !isDb ? getNoteExcerpt(file.content) : ""),
     [file.content, isCanvas, isDb],
   );
+  const description = context || excerpt;
 
   return (
     <li>
-      <button
-        type="button"
-        onClick={() => onOpen(file.path)}
-        className={cn(
-          "group/link flex min-h-14 w-full cursor-pointer items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple focus-visible:outline-offset-2 motion-reduce:transition-none [@media(pointer:coarse)]:min-h-15",
-          direction === "out"
-            ? "border-border/85 bg-card hover:border-brand-purple/45 hover:bg-surface/60"
-            : "border-border/70 bg-surface/35 hover:border-brand-purple/40 hover:bg-card",
-        )}
-      >
-        <div className="flex min-w-0 flex-1 items-start gap-2.5">
-          <span
+      <HoverCard>
+        <HoverCardTrigger delay={120} closeDelay={100} render={<div />}>
+          <button
+            type="button"
+            onClick={() => onOpen(file.path)}
+            title={file.path}
             className={cn(
-              "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border",
-              isCanvas
-                ? "border-brand-purple/25 bg-brand-purple-soft text-brand-purple"
-                : direction === "out"
-                  ? "border-border/80 bg-surface/70 text-brand-purple"
-                  : "border-border/70 bg-card text-muted-foreground",
+              "group/link flex min-h-14 w-full cursor-pointer items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple focus-visible:outline-offset-2 motion-reduce:transition-none [@media(pointer:coarse)]:min-h-15",
+              direction === "out"
+                ? "border-border/85 bg-card hover:border-brand-purple/45 hover:bg-surface/60"
+                : "border-border/70 bg-surface/35 hover:border-brand-purple/40 hover:bg-card",
             )}
           >
-            {file.icon ? (
-              <PageIconView
-                icon={file.icon}
-                className="text-[15px] leading-none"
-                imageClassName="size-4.5 rounded-sm object-cover"
-              />
-            ) : (
-              <PikaIcon
-                icon={isCanvas ? LayerThreeIcon : isDb ? DatabaseIcon : File02Icon}
-                className="size-4"
-                aria-hidden="true"
-              />
-            )}
-          </span>
-
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-[13px] font-medium text-foreground transition-colors group-hover/link:text-brand-purple motion-reduce:transition-none">
-              {title}
-            </span>
-            {excerpt && (
-              <span className="line-clamp-1 text-xs text-muted-foreground text-pretty">
-                {excerpt}
+            <div className="flex min-w-0 flex-1 items-start gap-2.5">
+              <span
+                className={cn(
+                  "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border",
+                  isCanvas
+                    ? "border-brand-purple/25 bg-brand-purple-soft text-brand-purple"
+                    : direction === "out"
+                      ? "border-border/80 bg-surface/70 text-brand-purple"
+                      : "border-border/70 bg-card text-muted-foreground",
+                )}
+              >
+                {file.icon ? (
+                  <PageIconView
+                    icon={file.icon}
+                    className="text-[15px] leading-none"
+                    imageClassName="size-4.5 rounded-sm object-cover"
+                  />
+                ) : (
+                  <PikaIcon
+                    icon={isCanvas ? LayerThreeIcon : isDb ? DatabaseIcon : File02Icon}
+                    className="size-4"
+                    aria-hidden="true"
+                  />
+                )}
               </span>
-            )}
-            <span className="truncate font-mono text-[10.5px] text-muted-foreground/80">
-              {metaParts.join(" · ")}
-            </span>
-          </div>
-        </div>
 
-        <PikaIcon
-          icon={ArrowRightIcon}
-          className="mt-1 size-3.5 shrink-0 text-muted-foreground/55 transition-[translate,color] duration-200 group-hover/link:translate-x-0.5 group-hover/link:text-brand-purple motion-reduce:transition-none"
-          aria-hidden="true"
-        />
-      </button>
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="truncate text-[13px] font-medium text-foreground transition-colors group-hover/link:text-brand-purple motion-reduce:transition-none">
+                  {title}
+                </span>
+                {description && (
+                  <span
+                    className={cn(
+                      "line-clamp-2 text-xs text-muted-foreground text-pretty",
+                      context && direction === "in" && "border-l-2 border-brand-purple/30 pl-2",
+                    )}
+                  >
+                    {description}
+                  </span>
+                )}
+                <span className="truncate font-mono text-[10.5px] text-muted-foreground/80">
+                  {metaParts.join(" · ")}
+                </span>
+              </div>
+            </div>
+
+            <PikaIcon
+              icon={ArrowRightIcon}
+              className="mt-1 size-3.5 shrink-0 text-muted-foreground/55 transition-[translate,color] duration-200 group-hover/link:translate-x-0.5 group-hover/link:text-brand-purple motion-reduce:transition-none"
+              aria-hidden="true"
+            />
+          </button>
+        </HoverCardTrigger>
+        <HoverCardContent side="top" sideOffset={6}>
+          <LinkedPagePeekContent file={file} onOpen={() => onOpen(file.path)} />
+        </HoverCardContent>
+      </HoverCard>
     </li>
   );
 }
 
 /**
- * Calm, Notion-style Linked Pages & Backlinks footer rendered below note blocks.
- * Zero rounded pills, keyboard accessible, and reads directly from the vault graph index.
+ * Notion-style Linked Pages & Backlinks footer rendered below note blocks.
+ * Shows outgoing links, backlinks with context lines, and unresolved links you can create.
  */
 export function LinkedPagesPanel({
   outgoingLinks,
   backlinks,
+  currentTitle = "",
+  currentPath = "",
+  unresolvedTargets = [],
   locked = false,
   onOpenPage,
   onOpenLinkDialog,
 }: LinkedPagesPanelProps) {
-  const totalCount = outgoingLinks.length + backlinks.length;
+  const [tab, setTab] = React.useState<LinkedTab>("all");
+  const [query, setQuery] = React.useState("");
+
+  const totalCount = outgoingLinks.length + backlinks.length + unresolvedTargets.length;
   const summaryParts: string[] = [];
-  if (outgoingLinks.length > 0) {
-    summaryParts.push(`${outgoingLinks.length} outgoing`);
-  }
+  if (outgoingLinks.length > 0) summaryParts.push(`${outgoingLinks.length} outgoing`);
   if (backlinks.length > 0) {
     summaryParts.push(`${backlinks.length} ${backlinks.length === 1 ? "backlink" : "backlinks"}`);
   }
+  if (unresolvedTargets.length > 0) {
+    summaryParts.push(`${unresolvedTargets.length} not created`);
+  }
+
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const shownOutgoing = React.useMemo(
+    () =>
+      normalizedQuery
+        ? outgoingLinks.filter((f) =>
+            `${f.title} ${f.folder} ${f.content}`.toLowerCase().includes(normalizedQuery),
+          )
+        : outgoingLinks,
+    [outgoingLinks, normalizedQuery],
+  );
+  const shownBacklinks = React.useMemo(
+    () =>
+      normalizedQuery
+        ? backlinks.filter((f) =>
+            `${f.title} ${f.folder} ${f.content}`.toLowerCase().includes(normalizedQuery),
+          )
+        : backlinks,
+    [backlinks, normalizedQuery],
+  );
+  const shownMissing = React.useMemo(
+    () =>
+      unresolvedTargets.filter(
+        (target) => !normalizedQuery || target.toLowerCase().includes(normalizedQuery),
+      ),
+    [unresolvedTargets, normalizedQuery],
+  );
+
+  const showOutgoing = (tab === "all" || tab === "out") && shownOutgoing.length > 0;
+  const showBacklinks = (tab === "all" || tab === "in") && shownBacklinks.length > 0;
+  const showMissing = (tab === "all" || tab === "out") && shownMissing.length > 0;
+  const hasVisible = showOutgoing || showBacklinks || showMissing;
 
   return (
     <section
@@ -220,46 +247,139 @@ export function LinkedPagesPanel({
           </span>
         </div>
       ) : (
-        <div className="flex flex-col gap-5">
-          {outgoingLinks.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-                <PikaIcon icon={ArrowRightIcon} className="size-3" aria-hidden="true" />
-                <span>Links to</span>
-                <span>({outgoingLinks.length})</span>
-              </div>
-              <ul className="grid gap-2 sm:grid-cols-2">
-                {outgoingLinks.map((target) => (
-                  <LinkedPageCard
-                    key={target.path}
-                    file={target}
-                    direction="out"
-                    onOpen={onOpenPage}
-                  />
-                ))}
-              </ul>
+        <div className="flex flex-col gap-3.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center rounded-lg bg-muted p-[3px] text-[11px] text-muted-foreground">
+              {(
+                [
+                  { id: "all", label: "All", count: totalCount },
+                  {
+                    id: "out",
+                    label: "Links to",
+                    count: outgoingLinks.length + unresolvedTargets.length,
+                  },
+                  { id: "in", label: "Referenced by", count: backlinks.length },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={cn(
+                    "min-h-6 cursor-pointer rounded-md px-2 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple",
+                    tab === item.id
+                      ? "bg-background text-foreground shadow-xs"
+                      : "hover:text-foreground",
+                  )}
+                >
+                  {item.label}
+                  <span className="ms-1 font-mono text-[10px] opacity-70">{item.count}</span>
+                </button>
+              ))}
             </div>
+
+            {totalCount > 5 && (
+              <div className="relative w-44 max-w-full">
+                <PikaIcon
+                  icon={SearchIcon}
+                  className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Filter pages"
+                  aria-label="Filter linked pages"
+                  className="h-7 pl-7 text-xs"
+                />
+              </div>
+            )}
+          </div>
+
+          {!hasVisible && (
+            <p className="px-1 py-2 text-xs text-muted-foreground">
+              No linked pages match “{query}”.
+            </p>
           )}
 
-          {backlinks.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-                <PikaIcon icon={ArrowLeftIcon} className="size-3" aria-hidden="true" />
-                <span>Referenced by</span>
-                <span>({backlinks.length})</span>
+          <div className="flex flex-col gap-5">
+            {showOutgoing && (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+                  <PikaIcon icon={ArrowRightIcon} className="size-3" aria-hidden="true" />
+                  <span>Links to</span>
+                  <span>({shownOutgoing.length})</span>
+                </div>
+                <ul className="grid gap-2 sm:grid-cols-2">
+                  {shownOutgoing.map((target) => (
+                    <LinkedPageCard
+                      key={target.path}
+                      file={target}
+                      direction="out"
+                      context=""
+                      onOpen={onOpenPage}
+                    />
+                  ))}
+                </ul>
               </div>
-              <ul className="grid gap-2 sm:grid-cols-2">
-                {backlinks.map((source) => (
-                  <LinkedPageCard
-                    key={source.path}
-                    file={source}
-                    direction="in"
-                    onOpen={onOpenPage}
-                  />
-                ))}
-              </ul>
-            </div>
-          )}
+            )}
+
+            {showMissing && (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+                  <PikaIcon icon={PlusIcon} className="size-3" aria-hidden="true" />
+                  <span>Not created yet</span>
+                  <span>({shownMissing.length})</span>
+                </div>
+                <ul className="grid gap-2 sm:grid-cols-2">
+                  {shownMissing.map((target) => (
+                    <li key={target}>
+                      <button
+                        type="button"
+                        onClick={() => onOpenPage(target)}
+                        className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-dashed border-border/80 bg-surface/25 px-3.5 py-2 text-left transition-colors hover:border-brand-purple/45 hover:bg-surface/60 focus-visible:outline-2 focus-visible:outline-brand-purple motion-reduce:transition-none"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <PikaIcon
+                            icon={File02Icon}
+                            className="size-4 shrink-0 text-muted-foreground/70"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate text-[13px] text-muted-foreground">
+                            {getVisiblePageTitle(target)}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-[11px] font-medium text-brand-purple">
+                          Create
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {showBacklinks && (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+                  <PikaIcon icon={ArrowLeftIcon} className="size-3" aria-hidden="true" />
+                  <span>Referenced by</span>
+                  <span>({shownBacklinks.length})</span>
+                </div>
+                <ul className="grid gap-2 sm:grid-cols-2">
+                  {shownBacklinks.map((source) => (
+                    <LinkedPageCard
+                      key={source.path}
+                      file={source}
+                      direction="in"
+                      context={getBacklinkContext(source.content, currentTitle, currentPath)}
+                      onOpen={onOpenPage}
+                    />
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </section>

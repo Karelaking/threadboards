@@ -21,6 +21,7 @@ import {
   BookmarkIcon,
   CheckTickCircleIcon,
   ChevronDownIcon,
+  ClockIcon,
   CopyIcon,
   DeleteDustbin01Icon,
   DownloadBarDownIcon,
@@ -96,6 +97,7 @@ export interface VaultCanvasEditorProps {
   onOpenWikiLink: (targetName: string) => void;
   onOpenGraphMap: () => void;
   onDownloadMarkdown: () => void;
+  onOpenHistory?: () => void;
   onCloseFile?: () => void;
   onTitleChange?: (nextTitle: string, sourcePath?: string) => void;
   onDuplicatePage?: (file: VaultFileRecord) => void;
@@ -510,9 +512,7 @@ const DOCK_TOOL_ORDER: readonly string[] = [
   "style",
   "lock",
 ];
-const DOCK_STOP_INDEX = new Map<string, number>(
-  DOCK_TOOL_ORDER.map((id, index) => [id, index]),
-);
+const DOCK_STOP_INDEX = new Map<string, number>(DOCK_TOOL_ORDER.map((id, index) => [id, index]));
 
 const emptySubscribe = () => () => {};
 
@@ -574,6 +574,7 @@ function VaultCanvasEditorSession({
   onOpenWikiLink,
   onOpenGraphMap,
   onDownloadMarkdown,
+  onOpenHistory,
   onCloseFile,
   onTitleChange,
   onDuplicatePage,
@@ -785,7 +786,10 @@ function VaultCanvasEditorSession({
       };
       activeToolRef.current = nextState;
       setActiveTool(nextState);
-      announce(nextLocked ? "Tool lock enabled" : "Tool lock disabled", options?.fromMenu ? 450 : 0);
+      announce(
+        nextLocked ? "Tool lock enabled" : "Tool lock disabled",
+        options?.fromMenu ? 450 : 0,
+      );
     },
     [announce, focusCanvasContainer],
   );
@@ -1326,6 +1330,20 @@ function VaultCanvasEditorSession({
             )}
 
             <div className="flex items-center gap-0.5">
+              {onOpenHistory && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Version history"
+                  title="Version history"
+                  onClick={onOpenHistory}
+                  className="min-h-9 min-w-9 shrink-0 rounded-md text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-purple motion-safe:transition-colors [@media(hover:hover)]:hover:bg-accent [@media(hover:hover)]:hover:text-foreground pointer-coarse:min-h-10 pointer-coarse:min-w-10 md:min-h-7 md:min-w-7"
+                >
+                  <PikaIcon icon={ClockIcon} className="size-4" aria-hidden="true" />
+                </Button>
+              )}
+
               {/* Linked Files & Backlinks Popover */}
               <Popover open={linksPopoverOpen} onOpenChange={setLinksPopoverOpen}>
                 <PopoverTrigger
@@ -1571,7 +1589,16 @@ function VaultCanvasEditorSession({
                     />
                   </div>
 
-                  {matchesMenuSearch("link", "card", "connect", "file", "copy", "duplicate", "move", "rename") && (
+                  {matchesMenuSearch(
+                    "link",
+                    "card",
+                    "connect",
+                    "file",
+                    "copy",
+                    "duplicate",
+                    "move",
+                    "rename",
+                  ) && (
                     <DropdownMenuGroup>
                       <DropdownMenuLabel className="px-2 pt-1 pb-0.5 text-[10px] font-medium tracking-wider text-muted-foreground/80 uppercase">
                         Canvas
@@ -1635,25 +1662,28 @@ function VaultCanvasEditorSession({
                         </DropdownMenuItem>
                       )}
 
-                      {onDuplicatePage && matchesMenuSearch("duplicate", "clone", "copy canvas") && (
-                        <DropdownMenuItem
-                          className="h-8 justify-between rounded-md px-2 text-[13px]"
-                          onClick={() => {
-                            setActionsMenuOpen(false);
-                            onDuplicatePage(file);
-                          }}
-                        >
-                          <span className="flex items-center gap-2.5">
-                            <PikaIcon
-                              icon={CopyIcon}
-                              className="size-4 text-muted-foreground"
-                              aria-hidden="true"
-                            />
-                            <span>Duplicate canvas</span>
-                          </span>
-                          <span className="text-[11px] text-muted-foreground/80">{modLabel}D</span>
-                        </DropdownMenuItem>
-                      )}
+                      {onDuplicatePage &&
+                        matchesMenuSearch("duplicate", "clone", "copy canvas") && (
+                          <DropdownMenuItem
+                            className="h-8 justify-between rounded-md px-2 text-[13px]"
+                            onClick={() => {
+                              setActionsMenuOpen(false);
+                              onDuplicatePage(file);
+                            }}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <PikaIcon
+                                icon={CopyIcon}
+                                className="size-4 text-muted-foreground"
+                                aria-hidden="true"
+                              />
+                              <span>Duplicate canvas</span>
+                            </span>
+                            <span className="text-[11px] text-muted-foreground/80">
+                              {modLabel}D
+                            </span>
+                          </DropdownMenuItem>
+                        )}
 
                       {onRenameMovePage && matchesMenuSearch("move to", "rename", "folder") && (
                         <DropdownMenuItem
@@ -1679,7 +1709,25 @@ function VaultCanvasEditorSession({
                     </DropdownMenuGroup>
                   )}
 
-                  {matchesMenuSearch("map", "graph", "vault", "library", "shapes", "style", "theme", "dark", "light", "color", "stroke", "fill", "font", "opacity", "layers", "properties", "options") && (
+                  {matchesMenuSearch(
+                    "map",
+                    "graph",
+                    "vault",
+                    "library",
+                    "shapes",
+                    "style",
+                    "theme",
+                    "dark",
+                    "light",
+                    "color",
+                    "stroke",
+                    "fill",
+                    "font",
+                    "opacity",
+                    "layers",
+                    "properties",
+                    "options",
+                  ) && (
                     <>
                       <DropdownMenuSeparator className="my-1.5" />
                       <DropdownMenuGroup>
@@ -1706,7 +1754,13 @@ function VaultCanvasEditorSession({
                           </DropdownMenuItem>
                         )}
 
-                        {matchesMenuSearch("library", "shapes", "stencils", "components", "assets") && (
+                        {matchesMenuSearch(
+                          "library",
+                          "shapes",
+                          "stencils",
+                          "components",
+                          "assets",
+                        ) && (
                           <DropdownMenuItem
                             className="h-8 rounded-md px-2 text-[13px]"
                             onClick={() => {
@@ -1749,7 +1803,9 @@ function VaultCanvasEditorSession({
                                 className="size-4 text-muted-foreground"
                                 aria-hidden="true"
                               />
-                              <span>{propertyBarOpen ? "Hide style options" : "Style options"}</span>
+                              <span>
+                                {propertyBarOpen ? "Hide style options" : "Style options"}
+                              </span>
                             </span>
                           </DropdownMenuItem>
                         )}
@@ -1779,6 +1835,26 @@ function VaultCanvasEditorSession({
                       </DropdownMenuGroup>
                     </>
                   )}
+
+                  {onOpenHistory &&
+                    matchesMenuSearch("history", "version", "snapshot", "restore") && (
+                      <DropdownMenuItem
+                        className="h-8 rounded-md px-2 text-[13px]"
+                        onClick={() => {
+                          setActionsMenuOpen(false);
+                          onOpenHistory();
+                        }}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <PikaIcon
+                            icon={ClockIcon}
+                            className="size-4 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                          <span>Version history</span>
+                        </span>
+                      </DropdownMenuItem>
+                    )}
 
                   {matchesMenuSearch("export", "download", "markdown") && (
                     <>
@@ -1892,7 +1968,11 @@ function VaultCanvasEditorSession({
                     className="mx-1 h-3 shrink-0 border-l border-border/50"
                   />
                 )}
-                <div role="group" aria-label={group.label} className="inline-flex shrink-0 items-center gap-0.5">
+                <div
+                  role="group"
+                  aria-label={group.label}
+                  className="inline-flex shrink-0 items-center gap-0.5"
+                >
                   {group.tools.map((toolId) => {
                     const spec = TOOL_SPECS[toolId];
                     const isActive = activeTool.type === spec.id;
@@ -1928,7 +2008,11 @@ function VaultCanvasEditorSession({
               className="mx-1 h-3 shrink-0 border-l border-border/50"
             />
 
-            <div role="group" aria-label="Insert and style" className="inline-flex shrink-0 items-center gap-0.5">
+            <div
+              role="group"
+              aria-label="Insert and style"
+              className="inline-flex shrink-0 items-center gap-0.5"
+            >
               {/* Insert / extra tools (+) menu: Image, Frame, Web embed, Laser, Tool lock */}
               <DropdownMenu open={insertMenuOpen} onOpenChange={setInsertMenuOpen}>
                 <DropdownMenuTrigger
@@ -1943,104 +2027,100 @@ function VaultCanvasEditorSession({
                             ? 0
                             : -1
                       }
-                          aria-haspopup="menu"
-                          aria-expanded={insertMenuOpen}
-                          aria-pressed={Boolean(activeInsertTool)}
-                          aria-label={
-                            activeInsertTool
-                              ? `Insert and more tools (${activeInsertTool.label} active)`
-                              : "Insert and more tools"
-                          }
-                          title={
-                            activeInsertTool
-                              ? `${activeInsertTool.label} · Insert & more tools`
-                              : "Insert image, frame, embed, laser, or lock tool"
-                          }
-                          className="relative inline-flex min-h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground aria-expanded:bg-accent/80 aria-expanded:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-purple motion-safe:transition-colors [@media(hover:hover)]:hover:bg-accent/70 [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:aria-pressed:bg-primary [@media(hover:hover)]:aria-pressed:text-primary-foreground pointer-coarse:min-h-9 pointer-coarse:min-w-9 md:min-h-7 md:min-w-7"
-                        />
+                      aria-haspopup="menu"
+                      aria-expanded={insertMenuOpen}
+                      aria-pressed={Boolean(activeInsertTool)}
+                      aria-label={
+                        activeInsertTool
+                          ? `Insert and more tools (${activeInsertTool.label} active)`
+                          : "Insert and more tools"
                       }
-                    >
-                      {activeInsertTool ? activeInsertTool.renderIcon() : <InsertToolGlyph />}
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      side="top"
-                      align="center"
-                      sideOffset={10}
-                      className="w-56 gap-0 rounded-xl border border-border bg-popover p-1.5 shadow-lg"
-                    >
-                      <DropdownMenuGroup>
-                        <DropdownMenuLabel className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
-                          Insert &amp; tools
-                        </DropdownMenuLabel>
-                        {INSERT_TOOLS.map((toolId) => {
-                          const spec = TOOL_SPECS[toolId];
-                          const selected = activeTool.type === spec.id;
-                          return (
-                            <DropdownMenuItem
-                              key={spec.id}
-                              className={cn(
-                                "h-8 justify-between rounded-md px-2 text-[13px]",
-                                selected && "bg-accent font-medium text-foreground",
-                              )}
-                              onClick={() => {
-                                setInsertMenuOpen(false);
-                                selectCanvasTool(spec, { focusCanvas: true, fromMenu: true });
-                              }}
+                      title={
+                        activeInsertTool
+                          ? `${activeInsertTool.label} · Insert & more tools`
+                          : "Insert image, frame, embed, laser, or lock tool"
+                      }
+                      className="relative inline-flex min-h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground aria-expanded:bg-accent/80 aria-expanded:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-purple motion-safe:transition-colors [@media(hover:hover)]:hover:bg-accent/70 [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:aria-pressed:bg-primary [@media(hover:hover)]:aria-pressed:text-primary-foreground pointer-coarse:min-h-9 pointer-coarse:min-w-9 md:min-h-7 md:min-w-7"
+                    />
+                  }
+                >
+                  {activeInsertTool ? activeInsertTool.renderIcon() : <InsertToolGlyph />}
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  side="top"
+                  align="center"
+                  sideOffset={10}
+                  className="w-56 gap-0 rounded-xl border border-border bg-popover p-1.5 shadow-lg"
+                >
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
+                      Insert &amp; tools
+                    </DropdownMenuLabel>
+                    {INSERT_TOOLS.map((toolId) => {
+                      const spec = TOOL_SPECS[toolId];
+                      const selected = activeTool.type === spec.id;
+                      return (
+                        <DropdownMenuItem
+                          key={spec.id}
+                          className={cn(
+                            "h-8 justify-between rounded-md px-2 text-[13px]",
+                            selected && "bg-accent font-medium text-foreground",
+                          )}
+                          onClick={() => {
+                            setInsertMenuOpen(false);
+                            selectCanvasTool(spec, { focusCanvas: true, fromMenu: true });
+                          }}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <span
+                              className={selected ? "text-brand-purple" : "text-muted-foreground"}
                             >
-                              <span className="flex items-center gap-2.5">
-                                <span
-                                  className={
-                                    selected ? "text-brand-purple" : "text-muted-foreground"
-                                  }
-                                >
-                                  {spec.renderIcon()}
-                                </span>
-                                <span>{spec.label}</span>
-                              </span>
-                              {spec.shortcut && (
-                                <kbd className="rounded border border-border/80 bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
-                                  {spec.shortcut}
-                                </kbd>
-                              )}
-                            </DropdownMenuItem>
-                          );
-                        })}
-                      </DropdownMenuGroup>
+                              {spec.renderIcon()}
+                            </span>
+                            <span>{spec.label}</span>
+                          </span>
+                          {spec.shortcut && (
+                            <kbd className="rounded border border-border/80 bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+                              {spec.shortcut}
+                            </kbd>
+                          )}
+                        </DropdownMenuItem>
+                      );
+                    })}
+                  </DropdownMenuGroup>
 
-                      <DropdownMenuSeparator className="my-1.5" />
+                  <DropdownMenuSeparator className="my-1.5" />
 
-                      <DropdownMenuCheckboxItem
-                        closeOnClick={false}
-                        checked={activeTool.locked}
-                        onCheckedChange={() =>
-                          toggleToolLock({ focusCanvas: false, fromMenu: true })
-                        }
-                        className="h-8 justify-between rounded-md px-2 pr-7 text-[13px]"
-                      >
-                        <span>Keep tool active</span>
-                        <kbd className="rounded border border-border/80 bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
-                          Q
-                        </kbd>
-                      </DropdownMenuCheckboxItem>
+                  <DropdownMenuCheckboxItem
+                    closeOnClick={false}
+                    checked={activeTool.locked}
+                    onCheckedChange={() => toggleToolLock({ focusCanvas: false, fromMenu: true })}
+                    className="h-8 justify-between rounded-md px-2 pr-7 text-[13px]"
+                  >
+                    <span>Keep tool active</span>
+                    <kbd className="rounded border border-border/80 bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground">
+                      Q
+                    </kbd>
+                  </DropdownMenuCheckboxItem>
 
-                      <DropdownMenuItem
-                        className="h-8 rounded-md px-2 text-[13px]"
-                        onClick={() => {
-                          setInsertMenuOpen(false);
-                          setLinkDialogOpen(true);
-                        }}
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <PikaIcon
-                            icon={LinkChainHorizontalIcon}
-                            className="size-4 text-muted-foreground"
-                            aria-hidden="true"
-                          />
-                          <span>Link note or canvas…</span>
-                        </span>
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  <DropdownMenuItem
+                    className="h-8 rounded-md px-2 text-[13px]"
+                    onClick={() => {
+                      setInsertMenuOpen(false);
+                      setLinkDialogOpen(true);
+                    }}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <PikaIcon
+                        icon={LinkChainHorizontalIcon}
+                        className="size-4 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <span>Link note or canvas…</span>
+                    </span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
 
               {/* On-demand Style / Properties panel toggle */}
               <button

@@ -47,7 +47,13 @@ function normalizeLookupKey(raw: string): string {
   return raw.trim().replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase();
 }
 
-function getRawTargetsForFile(file: VaultFileRecord): string[] {
+function getRawTargetsForFile(file: VaultFileRecord, contentOverride?: string): string[] {
+  if (contentOverride !== undefined) {
+    return isCanvasFilePath(file.path)
+      ? extractCanvasLinkedTargets(contentOverride)
+      : extractMarkdownWikiAndFileLinks(contentOverride);
+  }
+
   const refHit = fileTargetsRefCache.get(file);
   if (refHit) return refHit;
 
@@ -137,11 +143,14 @@ function resolveWithIndex(index: VaultLookupIndex, rawTarget: string): VaultFile
 function getOutgoingWithIndex(
   index: VaultLookupIndex,
   sourceFile: VaultFileRecord,
+  contentOverride?: string,
 ): VaultFileRecord[] {
-  const cached = index.outgoingByPath.get(sourceFile.path);
-  if (cached) return cached;
+  if (contentOverride === undefined) {
+    const cached = index.outgoingByPath.get(sourceFile.path);
+    if (cached) return cached;
+  }
 
-  const rawTargets = getRawTargetsForFile(sourceFile);
+  const rawTargets = getRawTargetsForFile(sourceFile, contentOverride);
   const seen = new Set<string>();
   const resolved: VaultFileRecord[] = [];
   for (const raw of rawTargets) {
@@ -151,7 +160,9 @@ function getOutgoingWithIndex(
       resolved.push(match);
     }
   }
-  index.outgoingByPath.set(sourceFile.path, resolved);
+  if (contentOverride === undefined) {
+    index.outgoingByPath.set(sourceFile.path, resolved);
+  }
   return resolved;
 }
 
@@ -172,9 +183,10 @@ export function resolveVaultTarget(
 export function getOutgoingLinksForFile(
   files: VaultFileRecord[],
   sourceFile: VaultFileRecord,
+  contentOverride?: string,
 ): VaultFileRecord[] {
   if (!Array.isArray(files) || !sourceFile) return [];
-  return getOutgoingWithIndex(getVaultLookupIndex(files), sourceFile);
+  return getOutgoingWithIndex(getVaultLookupIndex(files), sourceFile, contentOverride);
 }
 
 /**
@@ -205,6 +217,33 @@ export function getBacklinksForFile(
   }
 
   return index.backlinksByPath.get(targetPath) ?? [];
+}
+
+/**
+ * Returns wiki-link / file-link targets referenced by `sourceFile` that do not resolve
+ * to any existing file in `files` (useful for "create missing page" affordances).
+ */
+export function getUnresolvedLinkTargets(
+  files: VaultFileRecord[],
+  sourceFile: VaultFileRecord,
+  limit = 50,
+  contentOverride?: string,
+): string[] {
+  if (!Array.isArray(files) || !sourceFile) return [];
+  const index = getVaultLookupIndex(files);
+  const rawTargets = getRawTargetsForFile(sourceFile, contentOverride);
+  const seen = new Set<string>();
+  const unresolved: string[] = [];
+  for (const raw of rawTargets) {
+    if (!isSafeVaultPath(raw, { allowLeadingDotSlash: true })) continue;
+    if (resolveWithIndex(index, raw)) continue;
+    const key = normalizeLookupKey(raw).replace(/^\.\//, "");
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    unresolved.push(raw.trim());
+    if (unresolved.length >= limit) break;
+  }
+  return unresolved;
 }
 
 /**

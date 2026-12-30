@@ -70,6 +70,7 @@ import {
 } from "@/components/vault/page-customization";
 import { BlockTrackerRail } from "@/components/vault/block-tracker-rail";
 import { CommentsPanel, type PendingInlineComment } from "@/components/vault/comments-panel";
+import { LinkedPagesPanel } from "@/components/vault/linked-pages-panel";
 import { VaultMultiLinkDialog } from "@/components/vault/vault-multi-link-dialog";
 import {
   addCommentReply,
@@ -82,7 +83,11 @@ import {
   toggleResolveThread,
   updateCommentMessage,
 } from "@/lib/modus-comments";
-import { getOutgoingLinksForFile } from "@/lib/modus-graph";
+import {
+  getBacklinksForFile,
+  getOutgoingLinksForFile,
+  getUnresolvedLinkTargets,
+} from "@/lib/modus-graph";
 import { extractDocumentStats, parseMarkdownToDocument } from "@/lib/markdown-blocks";
 import { stripVaultExtension } from "@/lib/modus-canvas";
 import { DB_VIEW_LABELS, type DbViewType } from "@/lib/modus-db";
@@ -107,11 +112,6 @@ import {
   type VaultFileRecord,
 } from "@/lib/modus-vault";
 import { cn } from "cn";
-
-const NoteHistoryDialog = dynamic(
-  () => import("@/components/vault/note-history-dialog").then((mod) => mod.NoteHistoryDialog),
-  { ssr: false },
-);
 
 const BlockNoteSurface = dynamic(
   () => import("@/components/vault/blocknote-surface").then((mod) => mod.BlockNoteSurface),
@@ -142,6 +142,7 @@ export interface BlockEditorProps {
   onOpenWikiLink: (noteName: string) => void;
   onOpenOrCreateCanvas: (sourceFile: VaultFileRecord) => void;
   onDownloadMarkdown: () => void;
+  onOpenHistory?: () => void;
   vaultName?: string;
   onCloseFile?: () => void;
   onImportMarkdown?: () => void;
@@ -215,6 +216,7 @@ function BlockEditorSession({
   onOpenWikiLink,
   onOpenOrCreateCanvas,
   onDownloadMarkdown,
+  onOpenHistory,
   vaultName,
   onCloseFile,
   onImportMarkdown,
@@ -238,7 +240,6 @@ function BlockEditorSession({
   const [externalRevision, setExternalRevision] = React.useState(0);
   const [viewMode, setViewMode] = React.useState<"blocks" | "split" | "source">("blocks");
   const [multiLinkOpen, setMultiLinkOpen] = React.useState(false);
-  const [historyOpen, setHistoryOpen] = React.useState(false);
   const [iconPickerOpen, setIconPickerOpen] = React.useState(false);
   const [coverPickerOpen, setCoverPickerOpen] = React.useState(false);
   const [styleMenuOpen, setStyleMenuOpen] = React.useState(false);
@@ -398,8 +399,18 @@ function BlockEditorSession({
   }, []);
 
   const outgoingLinks = React.useMemo(
-    () => getOutgoingLinksForFile(allFiles, file),
-    [allFiles, file],
+    () => getOutgoingLinksForFile(allFiles, file, rawSource),
+    [allFiles, file, rawSource],
+  );
+
+  const backlinks = React.useMemo(
+    () => getBacklinksForFile(allFiles, file.path),
+    [allFiles, file.path],
+  );
+
+  const unresolvedTargets = React.useMemo(
+    () => getUnresolvedLinkTargets(allFiles, file, 30, rawSource),
+    [allFiles, file, rawSource],
   );
 
   const handleConfirmMultiLinks = React.useCallback(
@@ -1128,6 +1139,20 @@ function BlockEditorSession({
                 {copyAnnouncement}
               </output>
 
+              {onOpenHistory && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Version history"
+                  title="Version history"
+                  onClick={onOpenHistory}
+                  className="text-muted-foreground hover:text-foreground pointer-coarse:min-h-10"
+                >
+                  <PikaIcon icon={ClockIcon} className="size-4" aria-hidden="true" />
+                </Button>
+              )}
+
               <Button
                 type="button"
                 variant="ghost"
@@ -1390,7 +1415,7 @@ function BlockEditorSession({
                       className="h-8 justify-between rounded-md px-2 text-[13px]"
                       onClick={() => {
                         setStyleMenuOpen(false);
-                        setHistoryOpen(true);
+                        onOpenHistory?.();
                       }}
                     >
                       <span className="flex items-center gap-2.5">
@@ -2199,6 +2224,17 @@ function BlockEditorSession({
                   </div>
                 )}
               </div>
+
+              <LinkedPagesPanel
+                outgoingLinks={outgoingLinks}
+                backlinks={backlinks}
+                currentTitle={titleDraft || file.title}
+                currentPath={file.path}
+                unresolvedTargets={unresolvedTargets}
+                locked={isPageLocked}
+                onOpenPage={onOpenWikiLink}
+                onOpenLinkDialog={isPageLocked ? undefined : () => setMultiLinkOpen(true)}
+              />
             </div>
           </div>
 
@@ -2246,19 +2282,6 @@ function BlockEditorSession({
         actionLabel="Insert Links"
         onConfirmLinks={handleConfirmMultiLinks}
       />
-
-      {historyOpen && (
-        <NoteHistoryDialog
-          open={historyOpen}
-          onOpenChange={setHistoryOpen}
-          filePath={file.path}
-          fileTitle={file.title}
-          currentContent={rawSource}
-          onRestoreContent={(restored) => {
-            handleRawMarkdownChange(restored);
-          }}
-        />
-      )}
     </div>
   );
 }

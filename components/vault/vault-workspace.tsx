@@ -115,6 +115,15 @@ const VaultCommandPalette = dynamic(
   () => import("@/components/vault/vault-command-palette").then((mod) => mod.VaultCommandPalette),
   { ssr: false },
 );
+const NodeHistoryDiffView = dynamic(
+  () => import("@/components/vault/node-history-panel").then((mod) => mod.NodeHistoryDiffView),
+  { ssr: false },
+);
+const NodeHistorySidebar = dynamic(
+  () => import("@/components/vault/node-history-panel").then((mod) => mod.NodeHistorySidebar),
+  { ssr: false },
+);
+import { useNodeHistoryState } from "@/components/vault/node-history-panel";
 import { isCanvasFilePath, stripVaultExtension } from "@/lib/modus-canvas";
 import { isDatabaseFilePath } from "@/lib/modus-db";
 import { isModusAssetUrl } from "@/lib/modus-media";
@@ -511,6 +520,8 @@ export function VaultWorkspace({
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [p2pDialogOpen, setP2pDialogOpen] = React.useState(false);
+  const [historyOpen, setHistoryOpen] = React.useState(false);
+  const [historyRestoreNonce, setHistoryRestoreNonce] = React.useState(0);
   const [p2pConnectedCount, setP2pConnectedCount] = React.useState(0);
   const [revisitOnboarding, setRevisitOnboarding] = React.useState(false);
   const [globalConfig, setGlobalConfig] = React.useState<ModusGlobalConfig>(
@@ -1102,6 +1113,33 @@ export function VaultWorkspace({
     },
     [flushPendingSave],
   );
+
+  const getHistoryCurrentContent = React.useCallback(() => {
+    const path = displayedEditorFile?.path;
+    return path && pendingWriteRef.current?.path === path
+      ? pendingWriteRef.current.content
+      : (displayedEditorFile?.content ?? "");
+  }, [displayedEditorFile]);
+
+  const handleHistoryRestore = React.useCallback(
+    (restored: string) => {
+      setHistoryRestoreNonce((n) => n + 1);
+      handleMarkdownChange(restored, displayedEditorFile?.path);
+    },
+    [displayedEditorFile?.path, handleMarkdownChange],
+  );
+
+  const handleHistoryClose = React.useCallback(() => setHistoryOpen(false), []);
+
+  const nodeHistoryState = useNodeHistoryState({
+    active: historyOpen && Boolean(displayedEditorFile),
+    filePath: displayedEditorFile?.path ?? "",
+    fileTitle: displayedEditorFile?.title ?? "",
+    currentContent: displayedEditorFile?.content ?? "",
+    getCurrentContent: getHistoryCurrentContent,
+    onClose: handleHistoryClose,
+    onRestoreContent: handleHistoryRestore,
+  });
 
   React.useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -2335,10 +2373,18 @@ export function VaultWorkspace({
           </div>
         )}
 
-        {/* Route Content: Active Canvas / Block Editor / Project Graph Map / Library */}
-        {displayedEditorFile ? (
+        {/* Route Content: Version diff editor, active Canvas / Block Editor / Project Graph Map / Library */}
+        {historyOpen && displayedEditorFile ? (
+          <NodeHistoryDiffView
+            state={nodeHistoryState}
+            filePath={displayedEditorFile.path}
+            fileTitle={displayedEditorFile.title}
+            onClose={handleHistoryClose}
+          />
+        ) : displayedEditorFile ? (
           isCanvasActive ? (
             <VaultCanvasEditor
+              key={`canvas:${displayedEditorFile.path}:${historyRestoreNonce}`}
               file={displayedEditorFile}
               allFiles={vaultState.files}
               folders={vaultState.folders}
@@ -2349,6 +2395,7 @@ export function VaultWorkspace({
               onOpenWikiLink={(target) => void handleOpenWikiLink(target)}
               onOpenGraphMap={handleOpenGraphMap}
               onDownloadMarkdown={handleDownloadActiveFile}
+              onOpenHistory={() => setHistoryOpen(true)}
               onCloseFile={() => void handleCloseActiveFile()}
               onTitleChange={handleActiveTitleChange}
               onDuplicatePage={(target) => void handleDuplicatePage(target)}
@@ -2367,6 +2414,7 @@ export function VaultWorkspace({
             />
           ) : isDatabaseActive ? (
             <VaultDatabaseView
+              key={`db:${displayedEditorFile.path}:${historyRestoreNonce}`}
               file={displayedEditorFile}
               allFiles={vaultState.files}
               settings={effectiveSettings}
@@ -2376,6 +2424,7 @@ export function VaultWorkspace({
               onTogglePin={() => void handleToggleFavorite(displayedEditorFile)}
               onOpenWikiLink={(target) => void handleOpenWikiLink(target)}
               onDownloadMarkdown={handleDownloadActiveFile}
+              onOpenHistory={() => setHistoryOpen(true)}
               onCloseFile={() => void handleCloseActiveFile()}
               onCreateStandaloneNote={async (title, body, folder) => {
                 try {
@@ -2393,6 +2442,7 @@ export function VaultWorkspace({
             />
           ) : (
             <BlockEditor
+              key={`note:${displayedEditorFile.path}:${historyRestoreNonce}`}
               file={displayedEditorFile}
               allFiles={vaultState.files}
               folders={vaultState.folders}
@@ -2407,6 +2457,7 @@ export function VaultWorkspace({
               onOpenOrCreateCanvas={(src) => void handleOpenOrCreateCanvas(src)}
               vaultName={vaultState.vaultName}
               onDownloadMarkdown={handleDownloadActiveFile}
+              onOpenHistory={() => setHistoryOpen(true)}
               onCloseFile={() => void handleCloseActiveFile()}
               onImportMarkdown={() => importInputRef.current?.click()}
               onDuplicatePage={(target) => void handleDuplicatePage(target)}
@@ -2752,6 +2803,14 @@ export function VaultWorkspace({
           open={p2pDialogOpen}
           onOpenChange={setP2pDialogOpen}
           vaultId={activeVaultIdForP2p}
+        />
+      )}
+
+      {historyOpen && displayedEditorFile && (
+        <NodeHistorySidebar
+          state={nodeHistoryState}
+          filePath={displayedEditorFile.path}
+          onClose={handleHistoryClose}
         />
       )}
     </SidebarProvider>
