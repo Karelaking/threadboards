@@ -122,19 +122,50 @@ jobs:
         env:
           OUTPUT: release-notes.md
 
+      - name: Configure signed auto-updater artifacts
+        id: updater_cfg
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY || secrets.TAURI_UPDATER_PUBLIC_KEY }}
+        run: |
+          if [ -n "$SIGNING_KEY" ] && [ -n "$UPDATER_PUBKEY" ]; then
+            node -e '
+              const fs = require("fs");
+              const cfg = {
+                bundle: { createUpdaterArtifacts: true },
+                plugins: {
+                  updater: {
+                    pubkey: process.env.UPDATER_PUBKEY,
+                    endpoints: [
+                      "https://github.com/Karelaking/threadboards/releases/latest/download/latest.json"
+                    ]
+                  }
+                }
+              };
+              fs.writeFileSync("desktop/tauri.updater.conf.json", JSON.stringify(cfg, null, 2));
+            '
+            echo "extra_args=--config desktop/tauri.updater.conf.json" >> "$GITHUB_OUTPUT"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Auto-updater signing secrets not set yet; building without updater artifacts."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build and publish Tauri release
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Optional: add TAURI_SIGNING_PRIVATE_KEY / Apple signing secrets here when enabling updater or code signing.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tauriScript: pnpm tauri
           tagName: v__VERSION__
           releaseName: "Threadboard v__VERSION__"
           releaseBody: ${{ steps.release_notes.outputs.content }}
-          releaseDraft: ${{ github.event_name != 'workflow_dispatch' || inputs.release_draft }}
+          releaseDraft: ${{ github.event_name == 'workflow_dispatch' && inputs.release_draft }}
           prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || (github.event_name == 'push' && contains(github.ref_name, '-')) }}
-          args: ${{ matrix.args }} ${{ steps.mac_icon.outputs.extra_args }}
+          args: ${{ matrix.args }} ${{ steps.mac_icon.outputs.extra_args }} ${{ steps.updater_cfg.outputs.extra_args }}
 
   build-mobile:
     name: Mobile

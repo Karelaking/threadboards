@@ -83,8 +83,17 @@ import {
 } from "@/components/ui/sidebar";
 import { VaultPageGlyph } from "@/components/editor/page-customization";
 import { VaultOnboarding } from "@/components/workspace/vault-onboarding";
+import { UpdateBanner } from "@/components/workspace/update-banner";
 import { VaultSettingsDialog } from "@/components/workspace/vault-settings-dialog";
 import { VaultWorkspaceSkeleton } from "@/components/workspace/vault-skeleton";
+import {
+  downloadLatestUpdateSilently,
+  formatUpdaterError,
+  installAndRelaunchUpdate,
+  isAutoUpdaterAvailable,
+  type PendingDesktopUpdate,
+  type UpdateStatus,
+} from "@/lib/auto-updater";
 
 // Code-split heavy route views so opening /home or a note never downloads Excalidraw, Force Graph, or Calendar.
 const BlockEditor = dynamic(
@@ -151,6 +160,7 @@ import {
   deleteVaultFolder,
   deleteVaultNote,
   findAvailableNotePath,
+  flushManagedMapPersist,
   getCachedVaultSnapshot,
   grantSavedVaultPermission,
   listSavedVaults,
@@ -523,6 +533,10 @@ export function VaultWorkspace({
   const [p2pDialogOpen, setP2pDialogOpen] = React.useState(false);
   const [historyOpen, setHistoryOpen] = React.useState(false);
   const [historyRestoreNonce, setHistoryRestoreNonce] = React.useState(0);
+  const [updateStatus, setUpdateStatus] = React.useState<UpdateStatus>({ phase: "idle" });
+  const [updateBannerDismissed, setUpdateBannerDismissed] = React.useState(false);
+  const [updateInstalling, setUpdateInstalling] = React.useState(false);
+  const pendingUpdateRef = React.useRef<PendingDesktopUpdate | null>(null);
   const [p2pConnectedCount, setP2pConnectedCount] = React.useState(0);
   const [revisitOnboarding, setRevisitOnboarding] = React.useState(false);
   const [globalConfig, setGlobalConfig] = React.useState<ModusGlobalConfig>(
@@ -659,6 +673,71 @@ export function VaultWorkspace({
       return false;
     }
   }, []);
+
+  const handleCheckForUpdates = React.useCallback(async () => {
+    if (!isAutoUpdaterAvailable()) return;
+    setUpdateBannerDismissed(false);
+    try {
+      const downloaded = await downloadLatestUpdateSilently(setUpdateStatus);
+      if (downloaded) {
+        pendingUpdateRef.current = downloaded;
+      }
+    } catch (err) {
+      setUpdateStatus({ phase: "error", message: formatUpdaterError(err) });
+    }
+  }, []);
+
+  const handleRestartAndUpdate = React.useCallback(async () => {
+    const update = pendingUpdateRef.current;
+    if (!update || updateInstalling) return;
+    setUpdateInstalling(true);
+    try {
+      const ok = await installAndRelaunchUpdate(update, async () => {
+        const flushed = await flushPendingSave();
+        await flushManagedMapPersist().catch(() => undefined);
+        return flushed;
+      });
+      if (!ok) {
+        setUpdateStatus({
+          phase: "error",
+          message: "Could not save your current note before updating. Please retry saving first.",
+        });
+      }
+    } catch (err) {
+      setUpdateStatus({ phase: "error", message: formatUpdaterError(err) });
+    } finally {
+      setUpdateInstalling(false);
+    }
+  }, [flushPendingSave, updateInstalling]);
+
+  React.useEffect(() => {
+    if (!isAutoUpdaterAvailable() || !globalConfig.autoCheckUpdates) return;
+    let cancelled = false;
+    const runSilentCheck = async () => {
+      try {
+        const downloaded = await downloadLatestUpdateSilently((next) => {
+          if (!cancelled) setUpdateStatus(next);
+        });
+        if (!cancelled && downloaded) {
+          pendingUpdateRef.current = downloaded;
+          setUpdateBannerDismissed(false);
+        }
+      } catch {
+        // Silent background check: never interrupt users when offline or unsigned in dev.
+      }
+    };
+    const startupTimer = window.setTimeout(() => {
+      void runSilentCheck();
+    }, 4_000);
+    const intervalId = window.setInterval(() => {
+      void runSilentCheck();
+    }, 6 * 60 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(startupTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [globalConfig.autoCheckUpdates]);
 
   const commitVersionSnapshot = React.useCallback(
     async (targetPath: string | null | undefined, contentOverride?: string): Promise<void> => {
@@ -2922,7 +3001,19 @@ export function VaultWorkspace({
           setSettingsOpen(false);
           setRevisitOnboarding(true);
         }}
+        updateStatus={updateStatus}
+        onCheckForUpdates={() => void handleCheckForUpdates()}
+        onRestartAndUpdate={() => void handleRestartAndUpdate()}
       />
+
+      {!updateBannerDismissed && (
+        <UpdateBanner
+          status={updateStatus}
+          installing={updateInstalling}
+          onRestartAndUpdate={() => void handleRestartAndUpdate()}
+          onDismiss={() => setUpdateBannerDismissed(true)}
+        />
+      )}
 
       {p2pDialogOpen && (
         <VaultP2PSyncDialog

@@ -2,8 +2,14 @@ mod tvcs_commands;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .manage(tvcs_commands::WatcherState::default())
+    let builder = tauri::Builder::default().manage(tvcs_commands::WatcherState::default());
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
+
+    builder
         .invoke_handler(tauri::generate_handler![
             tvcs_commands::tvcs_capture,
             tvcs_commands::tvcs_capture_file,

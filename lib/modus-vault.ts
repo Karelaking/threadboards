@@ -152,6 +152,7 @@ export interface ModusGlobalConfig {
   lastActiveVaultId: string | null;
   confirmBeforeDelete: boolean;
   rememberVaultCacheInBrowser: boolean;
+  autoCheckUpdates: boolean;
   updatedAt: string;
 }
 
@@ -162,6 +163,7 @@ export const DEFAULT_GLOBAL_CONFIG: ModusGlobalConfig = {
   lastActiveVaultId: null,
   confirmBeforeDelete: true,
   rememberVaultCacheInBrowser: true,
+  autoCheckUpdates: true,
   updatedAt: new Date(0).toISOString(),
 };
 
@@ -232,6 +234,10 @@ export function readGlobalConfig(): ModusGlobalConfig {
         typeof parsed.rememberVaultCacheInBrowser === "boolean"
           ? parsed.rememberVaultCacheInBrowser
           : DEFAULT_GLOBAL_CONFIG.rememberVaultCacheInBrowser,
+      autoCheckUpdates:
+        typeof parsed.autoCheckUpdates === "boolean"
+          ? parsed.autoCheckUpdates
+          : DEFAULT_GLOBAL_CONFIG.autoCheckUpdates,
       updatedAt:
         typeof parsed.updatedAt === "string" ? parsed.updatedAt : DEFAULT_GLOBAL_CONFIG.updatedAt,
     };
@@ -264,6 +270,10 @@ export function updateGlobalConfig(patch: Partial<ModusGlobalConfig>): ModusGlob
       typeof patch.rememberVaultCacheInBrowser === "boolean"
         ? patch.rememberVaultCacheInBrowser
         : current.rememberVaultCacheInBrowser,
+    autoCheckUpdates:
+      typeof patch.autoCheckUpdates === "boolean"
+        ? patch.autoCheckUpdates
+        : current.autoCheckUpdates,
     updatedAt: new Date().toISOString(),
   };
   if (typeof window !== "undefined") {

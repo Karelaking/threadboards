@@ -27,6 +27,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { isAutoUpdaterAvailable, type UpdateStatus } from "@/lib/auto-updater";
 import {
   isOriginStoragePersisted,
   type ModusGlobalConfig,
@@ -54,6 +55,9 @@ interface VaultSettingsDialogProps {
   onGlobalConfigUpdated: (next: ModusGlobalConfig) => void;
   onSyncDisk: () => void;
   onOpenOnboarding: () => void;
+  updateStatus?: UpdateStatus;
+  onCheckForUpdates?: () => void;
+  onRestartAndUpdate?: () => void;
 }
 
 /**
@@ -71,6 +75,9 @@ export function VaultSettingsDialog({
   onGlobalConfigUpdated,
   onSyncDisk,
   onOpenOnboarding,
+  updateStatus,
+  onCheckForUpdates,
+  onRestartAndUpdate,
 }: VaultSettingsDialogProps) {
   const { setTheme } = useTheme();
   const effective = resolveEffectiveSettings(config);
@@ -673,6 +680,83 @@ export function VaultSettingsDialog({
                       }
                     />
                   </div>
+
+                  {isAutoUpdaterAvailable() && (
+                    <div className="flex flex-col gap-2.5 border-t border-border/70 pt-2.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex flex-col">
+                          <Label
+                            htmlFor="settings-auto-updates"
+                            className="cursor-pointer text-xs font-medium text-foreground"
+                          >
+                            Automatically Download Updates
+                          </Label>
+                          <span className="text-[11px] text-muted-foreground">
+                            Downloads signed desktop releases in the background and prompts to
+                            restart safely.
+                          </span>
+                        </div>
+                        <Switch
+                          id="settings-auto-updates"
+                          checked={globalConfig.autoCheckUpdates}
+                          onCheckedChange={(checked) =>
+                            applyGlobalPatch(
+                              { autoCheckUpdates: checked },
+                              checked
+                                ? "Enabled automatic desktop update checks."
+                                : "Disabled automatic desktop update checks.",
+                            )
+                          }
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] text-muted-foreground">
+                          {updateStatus?.phase === "checking"
+                            ? "Checking for updates…"
+                            : updateStatus?.phase === "up-to-date"
+                              ? "You're on the latest version."
+                              : updateStatus?.phase === "downloading"
+                                ? `Downloading v${updateStatus.version}${
+                                    updateStatus.progress !== null
+                                      ? ` (${updateStatus.progress}%)`
+                                      : "…"
+                                  }`
+                                : updateStatus?.phase === "ready"
+                                  ? `Threadboard v${updateStatus.version} is ready to install.`
+                                  : updateStatus?.phase === "error"
+                                    ? updateStatus.message
+                                    : "Checks signed GitHub Releases automatically."}
+                        </span>
+                        {updateStatus?.phase === "ready" && onRestartAndUpdate ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={onRestartAndUpdate}
+                            className="h-8 rounded-md bg-brand-purple px-3 text-xs text-brand-purple-foreground hover:bg-brand-purple/90"
+                          >
+                            Restart to update
+                          </Button>
+                        ) : (
+                          onCheckForUpdates && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={
+                                updateStatus?.phase === "checking" ||
+                                updateStatus?.phase === "downloading"
+                              }
+                              onClick={onCheckForUpdates}
+                              className="h-8 text-xs"
+                            >
+                              Check for updates
+                            </Button>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Origin Storage & Sync */}
