@@ -216,7 +216,40 @@ jobs:
             cp "$IPA_SRC" "dist-mobile/Threadboard_${VERSION}_ios.ipa"
           else
             echo "No Apple signing credentials configured — building unsigned IPA for sideloading."
-            APPLE_DEVELOPMENT_TEAM="${APPLE_DEVELOPMENT_TEAM:-0000000000}" pnpm tauri ios build --ci --target aarch64 --no-sign --archive-only
+            # Build static web assets directly, then archive via xcodebuild with code signing disabled
+            # to bypass Tauri CLI's CI App Store Connect API key check when producing sideload IPAs.
+            pnpm build:tauri
+
+            PROJECT_FILE=$(find desktop/gen/apple -maxdepth 1 -name "*.xcodeproj" | head -n 1)
+            if [ -z "$PROJECT_FILE" ]; then
+              echo "::error::No .xcodeproj found under desktop/gen/apple"
+              exit 1
+            fi
+            LIST_OUT=$(xcodebuild -list -project "$PROJECT_FILE")
+            echo "$LIST_OUT"
+            SCHEME=$(printf '%s\n' "$LIST_OUT" | awk '/Schemes:/{flag=1;next} /^$/{flag=0} flag{gsub(/^[ \t]+|[ \t]+$/,""); if (length($0) > 0) {print; exit}}')
+            if [ -z "$SCHEME" ]; then
+              echo "::error::No Xcode scheme found in $PROJECT_FILE"
+              exit 1
+            fi
+            CONFIG="Release"
+            if printf '%s\n' "$LIST_OUT" | grep -qx '[[:space:]]*release[[:space:]]*'; then
+              CONFIG="release"
+            fi
+            echo "Archiving scheme '${SCHEME}' with configuration '${CONFIG}' (unsigned)..."
+            mkdir -p desktop/gen/apple/build
+            xcodebuild archive \
+              -project "$PROJECT_FILE" \
+              -scheme "$SCHEME" \
+              -configuration "$CONFIG" \
+              -sdk iphoneos \
+              -destination "generic/platform=iOS" \
+              -archivePath "desktop/gen/apple/build/Threadboard.xcarchive" \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              DEVELOPMENT_TEAM=""
+
             APP_DIR=$(find desktop/gen/apple/build -type d -path "*.xcarchive/Products/Applications/*.app" | head -n 1 || true)
             if [ -z "$APP_DIR" ]; then
               APP_DIR=$(find desktop/gen/apple/build -type d -name "*.app" | head -n 1 || true)
