@@ -1,8 +1,14 @@
 use std::collections::HashMap;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::UNIX_EPOCH;
 
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
+use tvcs::fs_ops::resolve_safe_path;
 use tvcs::{
     analyze_markdown, compute_barnes_hut_layout, compute_text_diff, db_eval_formula_batch,
     db_parse_csv, db_query_view, extract_canvas_summary, store_vault_asset_dedup,
@@ -543,6 +549,267 @@ pub async fn asset_store_dedup_native(
 ) -> Result<AssetStoreResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         store_vault_asset_dedup(&root, &bytes, &extension).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppVaultEntry {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NativeDirEntry {
+    pub name: String,
+    pub kind: String, // "file" | "directory"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NativeStatResult {
+    pub kind: String, // "file" | "directory"
+    pub size: u64,
+    pub mtime_ms: u64,
+}
+
+fn app_vaults_root(app: &AppHandle) -> Result<PathBuf, String> {
+    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let dir = base.join("vaults");
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed to create app vaults directory: {e}"))?;
+    Ok(dir)
+}
+
+fn slugify_vault_name(raw: &str) -> String {
+    let mut out = String::new();
+    let mut prev_dash = false;
+    for ch in raw.trim().chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            prev_dash = false;
+        } else if !prev_dash && !out.is_empty() {
+            out.push('-');
+            prev_dash = true;
+        }
+        if out.len() >= 48 {
+            break;
+        }
+    }
+    let trimmed = out.trim_matches('-').to_string();
+    if trimmed.is_empty() {
+        "my-vault".to_string()
+    } else {
+        trimmed
+    }
+}
+
+fn resolve_dir_or_root(root: &str, rel_path: &str) -> Result<PathBuf, String> {
+    let root_path = Path::new(root);
+    let trimmed = rel_path.trim().replace('\\', "/");
+    if trimmed.is_empty() || trimmed == "." || trimmed == "/" {
+        return root_path
+            .canonicalize()
+            .map_err(|e| format!("Vault root unavailable: {e}"));
+    }
+    let (_, abs) = resolve_safe_path(root_path, &trimmed).map_err(|e| e.to_string())?;
+    Ok(abs)
+}
+
+#[tauri::command]
+pub async fn vault_list_app_vaults(app: AppHandle) -> Result<Vec<AppVaultEntry>, String> {
+    let dir = app_vaults_root(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut entries = Vec::new();
+        let Ok(read_dir) = fs::read_dir(&dir) else {
+            return entries;
+        };
+        for item in read_dir.flatten() {
+            let Ok(ft) = item.file_type() else {
+                continue;
+            };
+            if !ft.is_dir() {
+                continue;
+            }
+            let slug = item.file_name().to_string_lossy().to_string();
+            if slug.is_empty() || slug.starts_with('.') {
+                continue;
+            }
+            let path = item.path();
+            entries.push(AppVaultEntry {
+                id: format!("app-vault-{slug}"),
+                name: slug.replace('-', " "),
+                path: path.to_string_lossy().to_string(),
+            });
+        }
+        entries.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        entries
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn vault_create_app_vault(
+    app: AppHandle,
+    name: Option<String>,
+) -> Result<AppVaultEntry, String> {
+    let display_name = name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("My Vault")
+        .chars()
+        .take(64)
+        .collect::<String>();
+    let slug = slugify_vault_name(&display_name);
+    let dir = app_vaults_root(&app)?;
+    let vault_path = dir.join(&slug);
+    tauri::async_runtime::spawn_blocking(move || {
+        fs::create_dir_all(&vault_path)
+            .map_err(|e| format!("Failed to create vault folder: {e}"))?;
+        let canonical = vault_path.canonicalize().unwrap_or(vault_path);
+        Ok(AppVaultEntry {
+            id: format!("app-vault-{slug}"),
+            name: display_name,
+            path: canonical.to_string_lossy().to_string(),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_list_dir_native(
+    root: String,
+    rel_path: String,
+) -> Result<Vec<NativeDirEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = resolve_dir_or_root(&root, &rel_path)?;
+        if !dir.is_dir() {
+            return Err("Directory not found".to_string());
+        }
+        let mut out = Vec::new();
+        let read_dir = fs::read_dir(&dir).map_err(|e| format!("Failed to read directory: {e}"))?;
+        for entry in read_dir.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.is_empty() {
+                continue;
+            }
+            let kind = if ft.is_dir() {
+                "directory"
+            } else if ft.is_file() {
+                "file"
+            } else {
+                continue;
+            };
+            out.push(NativeDirEntry {
+                name,
+                kind: kind.to_string(),
+            });
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_mkdir_native(root: String, rel_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = resolve_dir_or_root(&root, &rel_path)?;
+        fs::create_dir_all(&dir).map_err(|e| format!("Failed to create directory: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_stat_native(
+    root: String,
+    rel_path: String,
+) -> Result<Option<NativeStatResult>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let abs = resolve_dir_or_root(&root, &rel_path)?;
+        let Ok(meta) = fs::metadata(&abs) else {
+            return Ok(None);
+        };
+        let kind = if meta.is_dir() {
+            "directory"
+        } else if meta.is_file() {
+            "file"
+        } else {
+            return Ok(None);
+        };
+        let mtime_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        Ok(Some(NativeStatResult {
+            kind: kind.to_string(),
+            size: meta.len(),
+            mtime_ms,
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_read_bytes_native(root: String, rel_path: String) -> Result<Vec<u8>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (_, abs) = resolve_safe_path(Path::new(&root), &rel_path).map_err(|e| e.to_string())?;
+        fs::read(&abs).map_err(|e| format!("Failed to read file: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vault_write_bytes_native(
+    root: String,
+    rel_path: String,
+    bytes: Vec<u8>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (_, abs) = resolve_safe_path(Path::new(&root), &rel_path).map_err(|e| e.to_string())?;
+        if let Some(parent) = abs.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("Failed to create parent dir: {e}"))?;
+        }
+        let file_name = abs
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "file".to_string());
+        let tmp = abs.with_file_name(format!(".{file_name}.tvcs-tmp"));
+        let res = (|| -> std::io::Result<()> {
+            let mut f = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&tmp)?;
+            f.write_all(&bytes)?;
+            f.sync_all()?;
+            Ok(())
+        })();
+        if let Err(e) = res {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("Failed to write file: {e}"));
+        }
+        if cfg!(windows) && abs.exists() {
+            let _ = fs::remove_file(&abs);
+        }
+        fs::rename(&tmp, &abs).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            format!("Failed to commit file: {e}")
+        })
     })
     .await
     .map_err(|e| e.to_string())?

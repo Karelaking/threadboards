@@ -15,7 +15,10 @@ import {
 } from "@pikaicons/core-free";
 
 import { BrandLogo } from "@/components/shared/brand-logo";
-import { CtaUnderlineWord, VaultOnboardingIllustration } from "@/components/marketing/notion-visuals";
+import {
+  CtaUnderlineWord,
+  VaultOnboardingIllustration,
+} from "@/components/marketing/notion-visuals";
 import { FooterHeroEchoDoodle } from "@/components/marketing/site-footer";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -31,8 +34,10 @@ import { Label } from "@/components/ui/label";
 import {
   CONFIG_DISPLAY_PATH,
   connectDiskVault,
+  connectNativeAppVault,
   grantSavedVaultPermission,
   isFileSystemAccessSupported,
+  isNativeAppVaultSupported,
   listSavedVaults,
   type SavedVaultSummary,
   switchSavedVault,
@@ -194,6 +199,12 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
     () => isFileSystemAccessSupported(),
     () => false,
   );
+  const supportsNativeVault = React.useSyncExternalStore(
+    EMPTY_SUBSCRIBE,
+    () => isNativeAppVaultSupported(),
+    () => false,
+  );
+  const canConnectVault = supportsNativeVault || supportsDiskApi;
 
   React.useEffect(() => {
     let cancelled = false;
@@ -222,7 +233,9 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
     setBusy(true);
     setError(null);
     try {
-      const next = await connectDiskVault(vaultPathLabel);
+      const next = supportsNativeVault
+        ? await connectNativeAppVault(vaultPathLabel || "My Vault")
+        : await connectDiskVault(vaultPathLabel);
       onConnected(next);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
@@ -357,7 +370,7 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
           </Card>
         </main>
 
-        <footer className="site-container relative z-10 w-full shrink-0 max-sm:px-0 [&>div]:mt-0 [&_svg]:h-12 sm:[&_svg]:h-[88px] md:[&_svg]:h-[96px]">
+        <footer className="site-container relative z-10 w-full shrink-0 max-sm:px-0 [&>div]:mt-0 [&_svg]:h-12 sm:[&_svg]:h-22 md:[&_svg]:h-24">
           <FooterHeroEchoDoodle />
         </footer>
       </div>
@@ -477,24 +490,24 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="disk-path-label" className="text-xs text-muted-foreground">
-                Vault path label (optional)
+                Vault {supportsNativeVault ? "name (optional)" : "path label (optional)"}
               </Label>
               <Input
                 id="disk-path-label"
                 name="vaultPathLabel"
                 autoCorrect="off"
-                autoCapitalize="none"
+                autoCapitalize={supportsNativeVault ? "words" : "none"}
                 spellCheck={false}
                 value={vaultPathLabel}
                 onChange={(e) => setVaultPathLabel(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && supportsDiskApi && !busy) {
+                  if (e.key === "Enter" && canConnectVault && !busy) {
                     e.preventDefault();
                     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                     void handleOpenDiskVault();
                   }
                 }}
-                placeholder="e.g. Course notes"
+                placeholder={supportsNativeVault ? "e.g. My Vault" : "e.g. Course notes"}
                 aria-describedby="disk-path-label-help"
                 className="h-9 bg-surface/60 text-xs"
               />
@@ -502,7 +515,9 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
                 id="disk-path-label-help"
                 className="text-[11px] leading-relaxed text-muted-foreground"
               >
-                A friendly label shown in your workspace. You pick the real folder next.
+                {supportsNativeVault
+                  ? "Creates a private Markdown vault folder on this device. Works offline and syncs over Wi-Fi with desktop."
+                  : "A friendly label shown in your workspace. You pick the real folder next."}
               </p>
             </div>
 
@@ -510,14 +525,14 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
               <Button
                 type="button"
                 size="lg"
-                disabled={busy || !supportsDiskApi}
-                aria-describedby={!supportsDiskApi ? "vault-picker-unavailable" : undefined}
+                disabled={busy || !canConnectVault}
+                aria-describedby={!canConnectVault ? "vault-picker-unavailable" : undefined}
                 onClick={handleOpenDiskVault}
                 className="group/vault-cta relative flex h-12 w-full cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-full border border-brand-purple/20 bg-brand-purple p-1.5 ps-4 text-sm font-medium text-brand-purple-foreground shadow-[0_14px_34px_-12px_color-mix(in_oklab,var(--brand-purple)_70%,transparent),inset_0_1px_0_color-mix(in_oklab,white_28%,transparent)] transition-all duration-200 hover:bg-brand-purple/94 hover:shadow-[0_18px_40px_-12px_color-mix(in_oklab,var(--brand-purple)_82%,transparent),inset_0_1px_0_color-mix(in_oklab,white_35%,transparent)] active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed disabled:opacity-55"
               >
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/20 to-transparent opacity-0 transition-all duration-700 group-hover/vault-cta:left-[120%] group-hover/vault-cta:opacity-100 motion-reduce:hidden"
+                  className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 -skew-x-12 bg-linear-to-r from-transparent via-white/20 to-transparent opacity-0 transition-all duration-700 group-hover/vault-cta:left-[120%] group-hover/vault-cta:opacity-100 motion-reduce:hidden"
                 />
                 <span className="relative z-10 flex items-center gap-2.5">
                   <span className="flex size-7 items-center justify-center rounded-full bg-white/16 dark:bg-black/15">
@@ -529,11 +544,15 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
                     />
                   </span>
                   <span className="font-heading text-sm font-semibold tracking-[-0.01em]">
-                    {supportsDiskApi
+                    {supportsNativeVault
                       ? busy
-                        ? "Connecting folder..."
-                        : "Choose Local Vault Folder"
-                      : "Folder picker unavailable"}
+                        ? "Creating vault..."
+                        : "Create On-Device Vault"
+                      : supportsDiskApi
+                        ? busy
+                          ? "Connecting folder..."
+                          : "Choose Local Vault Folder"
+                        : "Folder picker unavailable"}
                   </span>
                 </span>
                 <span
@@ -555,7 +574,7 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
                         disabled={busy}
                         aria-busy={busy}
                         onClick={() => void handleOpenSavedVault(entry.id)}
-                        className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-lg border border-border/75 bg-surface/55 px-2.5 py-1.5 text-left text-xs transition-colors hover:border-brand-purple/40 hover:bg-surface focus-visible:outline-2 focus-visible:outline-brand-purple disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                        className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-lg border border-border/75 bg-surface/55 px-2.5 py-1.5 text-left text-xs transition-colors hover:border-brand-purple/40 hover:bg-surface focus-visible:outline-2 focus-visible:outline-brand-purple disabled:opacity-50 pointer-coarse:min-h-11"
                       >
                         <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
                           <PikaIcon
@@ -574,7 +593,7 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
                 </div>
               )}
 
-              {!supportsDiskApi && (
+              {!canConnectVault && (
                 <p
                   id="vault-picker-unavailable"
                   className="text-xs leading-relaxed text-destructive"
@@ -591,7 +610,7 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
       </main>
 
       {/* Bottom full-width Notion workspace horizon illustration anchored without scroll */}
-      <footer className="site-container relative z-10 w-full shrink-0 max-sm:px-0 [&>div]:mt-0 [&_svg]:h-12 sm:[&_svg]:h-[88px] md:[&_svg]:h-[96px]">
+      <footer className="site-container relative z-10 w-full shrink-0 max-sm:px-0 [&>div]:mt-0 [&_svg]:h-12 sm:[&_svg]:h-22[&_svg]:h-[96px]">
         <FooterHeroEchoDoodle />
       </footer>
     </div>

@@ -31,11 +31,13 @@ import {
   vaultIndexSync,
   vaultIndexUpdateFile,
 } from "@/lib/vault-index-native";
+import { isMobileTauri } from "@/lib/platform";
 import {
-  isVaultFsNativeAvailable,
-  vaultWatchStart,
-  vaultWatchStop,
-} from "@/lib/vault-fs-native";
+  createNativeAppVault,
+  createNativeDirHandle,
+  getNativeRootFromHandle,
+} from "@/lib/vault-native-dir-handle";
+import { isVaultFsNativeAvailable, vaultWatchStart, vaultWatchStop } from "@/lib/vault-fs-native";
 import {
   clearNodeHistory,
   deleteNodeVersion as deleteEncryptedNodeVersion,
@@ -551,6 +553,7 @@ interface PersistedSessionRecord {
   vaultName: string;
   vaultPath: string;
   dirHandle?: DirHandleWithPermissions;
+  nativeRoot?: string;
 }
 
 interface PersistedVaultRecord {
@@ -558,7 +561,8 @@ interface PersistedVaultRecord {
   vaultName: string;
   vaultPath: string;
   lastOpenedAt: string;
-  dirHandle: DirHandleWithPermissions;
+  dirHandle?: DirHandleWithPermissions;
+  nativeRoot?: string;
 }
 
 interface PersistedAssetRecord {
@@ -707,7 +711,14 @@ async function idbDelete(storeName: string, key: string): Promise<void> {
   await runIdbOp(storeName, "readwrite", (store) => store.delete(key));
 }
 
+export function isNativeAppVaultSupported(): boolean {
+  return isMobileTauri();
+}
+
 export function isFileSystemAccessSupported(): boolean {
+  // Android/iOS Tauri WebViews must use native on-device storage; calling showDirectoryPicker()
+  // inside WebView can crash or fail to return a writable directory handle.
+  if (isMobileTauri()) return false;
   return (
     typeof window !== "undefined" &&
     "showDirectoryPicker" in window &&
@@ -1454,12 +1465,17 @@ async function registerSavedVault(
   vaultPath: string,
   dirHandle: DirHandleWithPermissions,
 ): Promise<string> {
+  const nativeRoot = getNativeRootFromHandle(dirHandle);
   let resolvedId = vaultId;
   try {
     const existingList = await idbGetAll<PersistedVaultRecord>(STORE_VAULTS);
     for (const entry of existingList) {
       if (entry.id === resolvedId) break;
-      if (entry.dirHandle && dirHandle.isSameEntry) {
+      if (nativeRoot && entry.nativeRoot === nativeRoot) {
+        resolvedId = entry.id;
+        break;
+      }
+      if (!nativeRoot && entry.dirHandle && dirHandle.isSameEntry) {
         const same = await dirHandle.isSameEntry(entry.dirHandle).catch(() => false);
         if (same) {
           resolvedId = entry.id;
@@ -1471,22 +1487,43 @@ async function registerSavedVault(
     // Fallback cleanly to resolvedId if IDB enumeration fails
   }
 
-  const record: PersistedVaultRecord = {
-    id: resolvedId,
-    vaultName,
-    vaultPath,
-    lastOpenedAt: new Date().toISOString(),
-    dirHandle,
-  };
+  // Native adapter handles contain JS closures that IndexedDB cannot clone; persist nativeRoot instead.
+  const record: PersistedVaultRecord = nativeRoot
+    ? {
+        id: resolvedId,
+        vaultName,
+        vaultPath,
+        lastOpenedAt: new Date().toISOString(),
+        nativeRoot,
+      }
+    : {
+        id: resolvedId,
+        vaultName,
+        vaultPath,
+        lastOpenedAt: new Date().toISOString(),
+        dirHandle,
+      };
   await idbPut<PersistedVaultRecord>(STORE_VAULTS, record);
-  await idbPut<PersistedSessionRecord>(STORE_SESSION, {
-    key: ACTIVE_VAULT_KEY,
-    vaultId: resolvedId,
-    storageMode: "filesystem",
-    vaultName,
-    vaultPath,
-    dirHandle,
-  });
+  await idbPut<PersistedSessionRecord>(
+    STORE_SESSION,
+    nativeRoot
+      ? {
+          key: ACTIVE_VAULT_KEY,
+          vaultId: resolvedId,
+          storageMode: "filesystem",
+          vaultName,
+          vaultPath,
+          nativeRoot,
+        }
+      : {
+          key: ACTIVE_VAULT_KEY,
+          vaultId: resolvedId,
+          storageMode: "filesystem",
+          vaultName,
+          vaultPath,
+          dirHandle,
+        },
+  );
   markOnboardingCompleted(resolvedId);
   return resolvedId;
 }
@@ -2470,11 +2507,11 @@ export async function restoreSavedVault(): Promise<VaultConnectionState> {
     }
 
     let saved = await idbGet<PersistedSessionRecord>(STORE_SESSION, ACTIVE_VAULT_KEY);
-    if (!saved || saved.storageMode !== "filesystem" || !saved.dirHandle) {
+    if (!saved || saved.storageMode !== "filesystem" || (!saved.dirHandle && !saved.nativeRoot)) {
       const lastVaultId = readGlobalConfig().lastActiveVaultId;
       if (lastVaultId) {
         const lastRecord = await idbGet<PersistedVaultRecord>(STORE_VAULTS, lastVaultId);
-        if (lastRecord?.dirHandle) {
+        if (lastRecord?.dirHandle || lastRecord?.nativeRoot) {
           saved = {
             key: ACTIVE_VAULT_KEY,
             vaultId: lastRecord.id,
@@ -2482,12 +2519,17 @@ export async function restoreSavedVault(): Promise<VaultConnectionState> {
             vaultName: lastRecord.vaultName,
             vaultPath: lastRecord.vaultPath,
             dirHandle: lastRecord.dirHandle,
+            nativeRoot: lastRecord.nativeRoot,
           };
         }
       }
     }
 
-    if (!saved || saved.storageMode !== "filesystem" || !saved.dirHandle) {
+    const hydratedHandle = saved?.nativeRoot
+      ? (createNativeDirHandle(saved.nativeRoot) as DirHandleWithPermissions)
+      : saved?.dirHandle;
+
+    if (!saved || saved.storageMode !== "filesystem" || !hydratedHandle) {
       if (saved) {
         await idbDelete(STORE_SESSION, ACTIVE_VAULT_KEY);
       }
@@ -2510,7 +2552,7 @@ export async function restoreSavedVault(): Promise<VaultConnectionState> {
       vaultId,
       vaultName: saved.vaultName,
       vaultPath: saved.vaultPath,
-      dirHandle: saved.dirHandle,
+      dirHandle: hydratedHandle,
       cachedConfig: null,
     });
 
@@ -2522,7 +2564,7 @@ export async function restoreSavedVault(): Promise<VaultConnectionState> {
           snapshot.config.vaultId || vaultId,
           snapshot.vaultName,
           snapshot.vaultPath,
-          saved.dirHandle,
+          hydratedHandle,
         );
       }
     }
@@ -2569,10 +2611,11 @@ export async function listSavedVaults(): Promise<SavedVaultSummary[]> {
     const records = await idbGetAll<PersistedVaultRecord>(STORE_VAULTS);
     const items = await Promise.all(
       records.map(async (entry): Promise<SavedVaultSummary> => {
-        const perm: PermissionState =
-          (await entry.dirHandle
-            ?.queryPermission?.({ mode: "readwrite" })
-            .catch((): PermissionState => "prompt")) ?? "prompt";
+        const perm: PermissionState = entry.nativeRoot
+          ? "granted"
+          : ((await entry.dirHandle
+              ?.queryPermission?.({ mode: "readwrite" })
+              .catch((): PermissionState => "prompt")) ?? "prompt");
         return {
           id: entry.id,
           vaultName: entry.vaultName,
@@ -2592,15 +2635,18 @@ export async function listSavedVaults(): Promise<SavedVaultSummary[]> {
 
 export async function switchSavedVault(vaultId: string): Promise<VaultConnectionState> {
   const entry = await idbGet<PersistedVaultRecord>(STORE_VAULTS, vaultId);
-  if (!entry?.dirHandle) {
+  const resolvedHandle = entry?.nativeRoot
+    ? (createNativeDirHandle(entry.nativeRoot) as DirHandleWithPermissions)
+    : entry?.dirHandle;
+  if (!entry || !resolvedHandle) {
     throw new Error("Saved vault handle was not found. Connect the folder again.");
   }
 
   clearPendingMapPersist();
 
-  let perm = await queryDiskPermission(entry.dirHandle, "readwrite");
+  let perm = await queryDiskPermission(resolvedHandle, "readwrite");
   if (perm !== "granted") {
-    perm = (await entry.dirHandle.requestPermission?.({ mode: "readwrite" })) ?? "denied";
+    perm = (await resolvedHandle.requestPermission?.({ mode: "readwrite" })) ?? "denied";
   }
   if (perm !== "granted") {
     const cached = await readBrowserCacheSnapshot(entry.id);
@@ -2609,18 +2655,30 @@ export async function switchSavedVault(vaultId: string): Promise<VaultConnection
         vaultId: entry.id,
         vaultName: entry.vaultName,
         vaultPath: entry.vaultPath,
-        dirHandle: entry.dirHandle,
+        dirHandle: resolvedHandle,
         cachedConfig: cached.config,
         hasPendingCacheSync: Boolean(cached.pendingSync),
       });
-      await idbPut<PersistedSessionRecord>(STORE_SESSION, {
-        key: ACTIVE_VAULT_KEY,
-        vaultId: entry.id,
-        storageMode: "filesystem",
-        vaultName: entry.vaultName,
-        vaultPath: entry.vaultPath,
-        dirHandle: entry.dirHandle,
-      });
+      await idbPut<PersistedSessionRecord>(
+        STORE_SESSION,
+        entry.nativeRoot
+          ? {
+              key: ACTIVE_VAULT_KEY,
+              vaultId: entry.id,
+              storageMode: "filesystem",
+              vaultName: entry.vaultName,
+              vaultPath: entry.vaultPath,
+              nativeRoot: entry.nativeRoot,
+            }
+          : {
+              key: ACTIVE_VAULT_KEY,
+              vaultId: entry.id,
+              storageMode: "filesystem",
+              vaultName: entry.vaultName,
+              vaultPath: entry.vaultPath,
+              dirHandle: resolvedHandle,
+            },
+      );
       markOnboardingCompleted(entry.id);
       return loadVaultSnapshot();
     }
@@ -2631,7 +2689,7 @@ export async function switchSavedVault(vaultId: string): Promise<VaultConnection
 
   // Read existing .threadboard/config.json (or legacy .modus/config.json) FIRST so existing vault settings & deleted defaults sync cleanly
   const existingConfig = await tryReadConfigFromHandle(
-    entry.dirHandle,
+    resolvedHandle,
     entry.vaultName,
     entry.vaultPath,
   );
@@ -2643,11 +2701,11 @@ export async function switchSavedVault(vaultId: string): Promise<VaultConnection
     vaultId: resolvedId,
     vaultName: resolvedName,
     vaultPath: resolvedPath,
-    dirHandle: entry.dirHandle,
+    dirHandle: resolvedHandle,
     cachedConfig: existingConfig,
   });
 
-  await registerSavedVault(resolvedId, resolvedName, resolvedPath, entry.dirHandle);
+  await registerSavedVault(resolvedId, resolvedName, resolvedPath, resolvedHandle);
   return loadVaultSnapshot();
 }
 
@@ -2658,6 +2716,77 @@ export async function removeSavedVault(vaultId: string): Promise<void> {
   if (runtime?.vaultId === vaultId) {
     await disconnectVault();
   }
+}
+
+/**
+ * Creates or opens a real on-device vault folder inside the app's native Rust-accessible storage
+ * directory (`app_data_dir/vaults/<slug>`). Used on Android & iOS where WebView directory picking
+ * via `showDirectoryPicker()` is unsupported or crashes.
+ */
+export async function connectNativeAppVault(customName?: string): Promise<VaultConnectionState> {
+  const created = await createNativeAppVault(customName);
+  const dirHandle = createNativeDirHandle(created.path) as DirHandleWithPermissions;
+
+  clearPendingMapPersist();
+  void requestOriginStoragePersistence();
+
+  const existingConfig = await tryReadConfigFromHandle(dirHandle, created.name, created.path);
+  if (existingConfig) {
+    const resolvedId = existingConfig.vaultId || created.id;
+    const resolvedName = existingConfig.vaultName || created.name;
+    const resolvedPath = created.path;
+
+    runtime = createRuntimeState({
+      vaultId: resolvedId,
+      vaultName: resolvedName,
+      vaultPath: resolvedPath,
+      dirHandle,
+      cachedConfig: { ...existingConfig, vaultPath: resolvedPath },
+    });
+
+    const syncedId = await registerSavedVault(resolvedId, resolvedName, resolvedPath, dirHandle);
+    if (
+      !existingConfig.vaultId ||
+      existingConfig.seededDefaults === undefined ||
+      existingConfig.vaultPath !== resolvedPath
+    ) {
+      await writeManagedConfig({
+        ...existingConfig,
+        vaultId: syncedId,
+        vaultPath: resolvedPath,
+        seededDefaults: true,
+        deletedDefaultPaths: existingConfig.deletedDefaultPaths ?? [],
+      });
+    }
+    return loadVaultSnapshot();
+  }
+
+  runtime = createRuntimeState({
+    vaultId: created.id,
+    vaultName: created.name,
+    vaultPath: created.path,
+    dirHandle,
+    cachedConfig: null,
+  });
+
+  const registeredId = await registerSavedVault(created.id, created.name, created.path, dirHandle);
+  runtime.vaultId = registeredId;
+
+  const initialScan = await scanDiskVault(dirHandle, "", new Set());
+  const isEmptyFolder = initialScan.files.length === 0 && initialScan.folders.length === 0;
+  if (isEmptyFolder) {
+    for (const [relPath, content] of Object.entries(STARTER_NOTES)) {
+      await writeTextFileToDisk(dirHandle, relPath, content);
+    }
+  }
+
+  const initialConfig = createInitialConfig(created.name, created.path, "filesystem", registeredId);
+  if (!isEmptyFolder) {
+    initialConfig.pinnedPaths = [];
+  }
+  await writeManagedConfig(initialConfig);
+
+  return loadVaultSnapshot();
 }
 
 export async function connectDiskVault(customPathLabel?: string): Promise<VaultConnectionState> {

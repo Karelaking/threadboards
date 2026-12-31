@@ -102,6 +102,7 @@ import {
 } from "@/lib/modus-page-style";
 import {
   evictCorruptBannerCache,
+  getBannerRemoteUrls,
   loadCachedBannerUrl,
   resolveBannerAssetUrl,
   toBannerThumbPath,
@@ -2010,8 +2011,12 @@ function BlockEditorSession({
                       const attempt = Number(img.dataset.fallbackIdx ?? "0");
                       if (attempt === 0) {
                         img.dataset.fallbackIdx = "1";
-                        // Self-heal a corrupted cached entry and fall back to bundled thumbnail.
+                        // Self-heal a corrupted cached entry and try direct high-res CDN URL first.
                         void evictCorruptBannerCache(src);
+                        const cdnUrl = getBannerRemoteUrls(src)[0];
+                        img.src = cdnUrl || toBannerThumbPath(src);
+                      } else if (attempt === 1) {
+                        img.dataset.fallbackIdx = "2";
                         img.src = toBannerThumbPath(src);
                       }
                     }}

@@ -9,3 +9,8 @@ export function isTauriRuntime(): boolean {
 export function isStaticAppTarget(): boolean {
   return process.env.NEXT_PUBLIC_BUILD_TARGET === "tauri" || isTauriRuntime();
 }
+
+export function isMobileTauri(): boolean {
+  if (!isTauriRuntime() || typeof navigator === "undefined") return false;
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+}

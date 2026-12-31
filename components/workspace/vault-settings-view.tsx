@@ -7,12 +7,14 @@ import {
   ArrowLeftIcon,
   CalendarIcon,
   FolderIcon,
+  LaptopIcon,
   PencilEditIcon,
   RefreshIcon,
   Settings01Icon,
 } from "@pikaicons/core-free";
 
 import { SettingsCalendarsPanel } from "@/components/workspace/settings-calendars-panel";
+import { SettingsDeviceSyncPanel } from "@/components/workspace/settings-device-sync-panel";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +24,7 @@ import { SettingsUpdatesPanel } from "@/components/workspace/settings-updates-pa
 import { type UpdateStatus } from "@/lib/auto-updater";
 import {
   CONFIG_DISPLAY_PATH,
+  getAbsoluteVaultPath,
   isOriginStoragePersisted,
   type ModusGlobalConfig,
   type ModusVaultConfig,
@@ -39,7 +42,7 @@ import {
 } from "@/lib/modus-vault";
 import { cn } from "cn";
 
-export type SettingsSectionId = "vault" | "editor" | "calendars" | "general" | "updates";
+export type SettingsSectionId = "vault" | "editor" | "calendars" | "sync" | "general" | "updates";
 
 interface VaultSettingsViewProps {
   config: ModusVaultConfig;
@@ -81,6 +84,13 @@ const SETTINGS_SECTIONS: ReadonlyArray<{
     label: "Calendars",
     description: "Read-only Google Calendar, Apple iCloud, and .ics feed sync.",
     icon: CalendarIcon,
+  },
+  {
+    id: "sync",
+    label: "Device Sync",
+    description:
+      "Pair phones and computers over Wi-Fi with QR codes, PINs, and encrypted LAN sync.",
+    icon: LaptopIcon,
   },
   {
     id: "general",
@@ -398,6 +408,12 @@ export function VaultSettingsView({
                   aria-hidden="true"
                 />
                 <span className="flex-1 truncate">{item.label}</span>
+                {item.id === "sync" && p2pConnectedCount > 0 && (
+                  <span
+                    className="size-1.5 shrink-0 rounded-full bg-brand-purple"
+                    aria-label={`${p2pConnectedCount} device${p2pConnectedCount === 1 ? "" : "s"} connected`}
+                  />
+                )}
                 {item.id === "updates" && hasUpdateDot && (
                   <span
                     className="size-1.5 shrink-0 rounded-full bg-brand-purple"
@@ -695,6 +711,14 @@ export function VaultSettingsView({
             </div>
           )}
 
+          {section === "sync" && (
+            <SettingsDeviceSyncPanel
+              vaultId={config.vaultId ?? null}
+              vaultRoot={getAbsoluteVaultPath()}
+              active
+            />
+          )}
+
           {section === "general" && (
             <div className="flex flex-col divide-y divide-border/70">
               <SettingRow
@@ -746,23 +770,21 @@ export function VaultSettingsView({
                   </>
                 }
                 control={
-                  onOpenDeviceSync ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={onOpenDeviceSync}
-                      className="h-8 gap-1.5 text-xs pointer-coarse:min-h-10"
-                    >
-                      {p2pConnectedCount > 0 && (
-                        <span
-                          className="size-1.5 rounded-full bg-brand-purple"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span>Manage devices</span>
-                    </Button>
-                  ) : null
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      if (onOpenDeviceSync) onOpenDeviceSync();
+                      setSection("sync");
+                    }}
+                    className="h-8 gap-1.5 text-xs pointer-coarse:min-h-10"
+                  >
+                    {p2pConnectedCount > 0 && (
+                      <span className="size-1.5 rounded-full bg-brand-purple" aria-hidden="true" />
+                    )}
+                    <span>Manage devices</span>
+                  </Button>
                 }
               />
 

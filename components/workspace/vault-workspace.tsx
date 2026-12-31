@@ -2582,7 +2582,11 @@ export function VaultWorkspace({
                       ? `Device sync (${p2pConnectedCount} connected)`
                       : "Device-to-device sync (Beta)"
                   }
-                  onClick={() => setP2pDialogOpen(true)}
+                  onClick={() => {
+                    setHistoryOpen(false);
+                    setSettingsInitialSection("sync");
+                    setSettingsOpen(true);
+                  }}
                   className="relative size-10 rounded-lg text-muted-foreground hover:bg-surface hover:text-foreground"
                 >
                   <PikaIcon icon={LaptopIcon} className="size-4 shrink-0" aria-hidden="true" />
@@ -2686,7 +2690,11 @@ export function VaultWorkspace({
               setRevisitOnboarding(true);
             }}
             p2pConnectedCount={p2pConnectedCount}
-            onOpenDeviceSync={() => setP2pDialogOpen(true)}
+            onOpenDeviceSync={() => {
+              setHistoryOpen(false);
+              setSettingsInitialSection("sync");
+              setSettingsOpen(true);
+            }}
             updateStatus={updateStatus}
             onCheckForUpdates={() => void handleCheckForUpdates()}
             onRestartAndUpdate={() => void handleRestartAndUpdate()}
