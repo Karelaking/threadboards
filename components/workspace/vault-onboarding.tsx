@@ -33,9 +33,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   CONFIG_DISPLAY_PATH,
+  connectAndroidSafVault,
   connectDiskVault,
   connectNativeAppVault,
   grantSavedVaultPermission,
+  isAndroidSafVaultPickerAvailable,
   isFileSystemAccessSupported,
   isNativeAppVaultSupported,
   listSavedVaults,
@@ -204,7 +206,12 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
     () => isNativeAppVaultSupported(),
     () => false,
   );
-  const canConnectVault = supportsNativeVault || supportsDiskApi;
+  const supportsAndroidSaf = React.useSyncExternalStore(
+    EMPTY_SUBSCRIBE,
+    () => isAndroidSafVaultPickerAvailable(),
+    () => false,
+  );
+  const canConnectVault = supportsAndroidSaf || supportsNativeVault || supportsDiskApi;
 
   React.useEffect(() => {
     let cancelled = false;
@@ -233,9 +240,11 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
     setBusy(true);
     setError(null);
     try {
-      const next = supportsNativeVault
-        ? await connectNativeAppVault(vaultPathLabel || "My Vault", { unique: true })
-        : await connectDiskVault(vaultPathLabel);
+      const next = supportsAndroidSaf
+        ? await connectAndroidSafVault(vaultPathLabel)
+        : supportsNativeVault
+          ? await connectNativeAppVault(vaultPathLabel || "My Vault", { unique: true })
+          : await connectDiskVault(vaultPathLabel);
       onConnected(next);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
@@ -243,6 +252,19 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
       } else {
         setError(err instanceof Error ? err.message : "Could not connect local vault folder.");
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreatePrivateAppVault = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await connectNativeAppVault(vaultPathLabel || "My Vault", { unique: true });
+      onConnected(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create on-device vault.");
     } finally {
       setBusy(false);
     }
@@ -515,9 +537,11 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
                 id="disk-path-label-help"
                 className="text-[11px] leading-relaxed text-muted-foreground"
               >
-                {supportsNativeVault
-                  ? "Creates a private Markdown vault folder on this device. Works offline and syncs over Wi-Fi with desktop."
-                  : "A friendly label shown in your workspace. You pick the real folder next."}
+                {supportsAndroidSaf
+                  ? "Pick any folder on your phone (e.g. Documents, SD card, or Syncthing). All notes and attachments stay visible in your Files app."
+                  : supportsNativeVault
+                    ? "Creates a private Markdown vault folder on this device. Works offline and syncs over Wi-Fi with desktop."
+                    : "A friendly label shown in your workspace. You pick the real folder next."}
               </p>
             </div>
 
@@ -544,15 +568,19 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
                     />
                   </span>
                   <span className="font-heading text-sm font-semibold tracking-[-0.01em]">
-                    {supportsNativeVault
+                    {supportsAndroidSaf
                       ? busy
-                        ? "Creating vault..."
-                        : "Create On-Device Vault"
-                      : supportsDiskApi
+                        ? "Connecting folder..."
+                        : "Choose Vault Folder"
+                      : supportsNativeVault
                         ? busy
-                          ? "Connecting folder..."
-                          : "Choose Local Vault Folder"
-                        : "Folder picker unavailable"}
+                          ? "Creating vault..."
+                          : "Create On-Device Vault"
+                        : supportsDiskApi
+                          ? busy
+                            ? "Connecting folder..."
+                            : "Choose Local Vault Folder"
+                          : "Folder picker unavailable"}
                   </span>
                 </span>
                 <span
@@ -562,6 +590,16 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
                   <PikaIcon data-icon="inline-start" icon={ArrowRightIcon} className="size-4" />
                 </span>
               </Button>
+              {supportsAndroidSaf && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleCreatePrivateAppVault()}
+                  className="cursor-pointer self-center text-[11px] font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline disabled:opacity-50"
+                >
+                  Or create a private app-only vault
+                </button>
+              )}
               <SampleVaultPreview />
               {savedVaults.length > 0 && (
                 <div className="flex flex-col gap-1.5 border-t border-border/70 pt-2">
@@ -576,13 +614,20 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
                         onClick={() => void handleOpenSavedVault(entry.id)}
                         className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-lg border border-border/75 bg-surface/55 px-2.5 py-1.5 text-left text-xs transition-colors hover:border-brand-purple/40 hover:bg-surface focus-visible:outline-2 focus-visible:outline-brand-purple disabled:opacity-50 pointer-coarse:min-h-11"
                       >
-                        <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
-                          <PikaIcon
-                            icon={FolderIcon}
-                            className="size-3.5 shrink-0 text-brand-purple"
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">{entry.vaultName}</span>
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
+                            <PikaIcon
+                              icon={FolderIcon}
+                              className="size-3.5 shrink-0 text-brand-purple"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">{entry.vaultName}</span>
+                          </span>
+                          {entry.vaultPath && (
+                            <span className="truncate ps-5.5 text-[10px] text-muted-foreground">
+                              {entry.vaultPath}
+                            </span>
+                          )}
                         </span>
                         <span className="shrink-0 text-[11px] font-medium text-brand-purple">
                           Open

@@ -37,6 +37,13 @@ import {
   createNativeDirHandle,
   getNativeRootFromHandle,
 } from "@/lib/vault-native-dir-handle";
+import {
+  createAndroidSafDirHandle,
+  isAndroidSafAvailable,
+  isSafTreeUri,
+  pickAndImportAndroidSafAsset,
+  pickAndroidSafFolder,
+} from "@/lib/vault-android-saf-handle";
 import { isVaultFsNativeAvailable, vaultWatchStart, vaultWatchStop } from "@/lib/vault-fs-native";
 import {
   clearNodeHistory,
@@ -709,6 +716,42 @@ async function idbPut<T>(storeName: string, value: T): Promise<void> {
 
 async function idbDelete(storeName: string, key: string): Promise<void> {
   await runIdbOp(storeName, "readwrite", (store) => store.delete(key));
+}
+
+function hydrateNativeHandle(nativeRoot: string): DirHandleWithPermissions {
+  return (
+    isSafTreeUri(nativeRoot)
+      ? createAndroidSafDirHandle(nativeRoot)
+      : createNativeDirHandle(nativeRoot)
+  ) as DirHandleWithPermissions;
+}
+
+export function isAndroidSafVaultPickerAvailable(): boolean {
+  return isAndroidSafAvailable();
+}
+
+export function getActiveSafTreeUri(): string | null {
+  const root = getNativeRootFromHandle(runtime?.dirHandle);
+  return isSafTreeUri(root) ? root : null;
+}
+
+/**
+ * Streams a user-selected image, video, PDF, or arbitrary file straight into the active Android
+ * SAF vault's `.threadboard/assets/` folder without buffering it in WebView JS memory.
+ */
+export async function pickAndSaveNativeSafAsset(
+  accept = "*/*",
+): Promise<{ assetUrl: string; fileName: string; mimeType: string; size: number } | null> {
+  const treeUri = getActiveSafTreeUri();
+  if (!treeUri) return null;
+  const imported = await pickAndImportAndroidSafAsset(treeUri, accept);
+  if (!imported) return null;
+  return {
+    assetUrl: makeModusAssetUrl(imported.assetName),
+    fileName: imported.fileName,
+    mimeType: imported.mimeType,
+    size: imported.size,
+  };
 }
 
 export function isNativeAppVaultSupported(): boolean {
@@ -2526,7 +2569,7 @@ export async function restoreSavedVault(): Promise<VaultConnectionState> {
     }
 
     const hydratedHandle = saved?.nativeRoot
-      ? (createNativeDirHandle(saved.nativeRoot) as DirHandleWithPermissions)
+      ? hydrateNativeHandle(saved.nativeRoot)
       : saved?.dirHandle;
 
     if (!saved || saved.storageMode !== "filesystem" || !hydratedHandle) {
@@ -2636,7 +2679,7 @@ export async function listSavedVaults(): Promise<SavedVaultSummary[]> {
 export async function switchSavedVault(vaultId: string): Promise<VaultConnectionState> {
   const entry = await idbGet<PersistedVaultRecord>(STORE_VAULTS, vaultId);
   const resolvedHandle = entry?.nativeRoot
-    ? (createNativeDirHandle(entry.nativeRoot) as DirHandleWithPermissions)
+    ? hydrateNativeHandle(entry.nativeRoot)
     : entry?.dirHandle;
   if (!entry || !resolvedHandle) {
     throw new Error("Saved vault handle was not found. Connect the folder again.");
@@ -2792,7 +2835,83 @@ export async function connectNativeAppVault(
   return loadVaultSnapshot();
 }
 
+export async function connectAndroidSafVault(customLabel?: string): Promise<VaultConnectionState> {
+  const chosen = await pickAndroidSafFolder();
+  if (!chosen) {
+    throw new DOMException("Folder selection cancelled.", "AbortError");
+  }
+  const dirHandle = createAndroidSafDirHandle(chosen.uri) as DirHandleWithPermissions;
+  const fallbackName = customLabel?.trim() || chosen.name || "My Vault";
+  const resolvedPath = chosen.displayPath || chosen.name || "Selected Folder";
+
+  clearPendingMapPersist();
+  void requestOriginStoragePersistence();
+
+  const existingConfig = await tryReadConfigFromHandle(dirHandle, fallbackName, resolvedPath);
+  if (existingConfig) {
+    const resolvedId = existingConfig.vaultId || `saf_${crypto.randomUUID()}`;
+    const resolvedName = customLabel?.trim() || existingConfig.vaultName || fallbackName;
+
+    runtime = createRuntimeState({
+      vaultId: resolvedId,
+      vaultName: resolvedName,
+      vaultPath: resolvedPath,
+      dirHandle,
+      cachedConfig: { ...existingConfig, vaultName: resolvedName, vaultPath: resolvedPath },
+    });
+
+    const syncedId = await registerSavedVault(resolvedId, resolvedName, resolvedPath, dirHandle);
+    if (
+      !existingConfig.vaultId ||
+      existingConfig.seededDefaults === undefined ||
+      existingConfig.vaultPath !== resolvedPath ||
+      existingConfig.vaultName !== resolvedName
+    ) {
+      await writeManagedConfig({
+        ...existingConfig,
+        vaultId: syncedId,
+        vaultName: resolvedName,
+        vaultPath: resolvedPath,
+        seededDefaults: true,
+        deletedDefaultPaths: existingConfig.deletedDefaultPaths ?? [],
+      });
+    }
+    return loadVaultSnapshot();
+  }
+
+  const newId = `saf_${crypto.randomUUID()}`;
+  runtime = createRuntimeState({
+    vaultId: newId,
+    vaultName: fallbackName,
+    vaultPath: resolvedPath,
+    dirHandle,
+    cachedConfig: null,
+  });
+
+  const registeredId = await registerSavedVault(newId, fallbackName, resolvedPath, dirHandle);
+  runtime.vaultId = registeredId;
+
+  const initialScan = await scanDiskVault(dirHandle, "", new Set());
+  const isEmptyFolder = initialScan.files.length === 0 && initialScan.folders.length === 0;
+  if (isEmptyFolder) {
+    for (const [relPath, content] of Object.entries(STARTER_NOTES)) {
+      await writeTextFileToDisk(dirHandle, relPath, content);
+    }
+  }
+
+  const initialConfig = createInitialConfig(fallbackName, resolvedPath, "filesystem", registeredId);
+  if (!isEmptyFolder) {
+    initialConfig.pinnedPaths = [];
+  }
+  await writeManagedConfig(initialConfig);
+
+  return loadVaultSnapshot();
+}
+
 export async function connectDiskVault(customPathLabel?: string): Promise<VaultConnectionState> {
+  if (isAndroidSafAvailable()) {
+    return connectAndroidSafVault(customPathLabel);
+  }
   if (isNativeAppVaultSupported()) {
     return connectNativeAppVault(customPathLabel || "My Vault", { unique: true });
   }

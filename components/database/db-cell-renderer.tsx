@@ -64,7 +64,14 @@ import {
   sanitizeExternalCellUrl,
 } from "@/lib/modus-db";
 import { type FxValue, parseLooseDateRangeString } from "@/lib/modus-db-formula";
-import type { VaultFileRecord } from "@/lib/modus-vault";
+import { isModusAssetUrl } from "@/lib/modus-media";
+import {
+  getActiveSafTreeUri,
+  pickAndSaveNativeSafAsset,
+  resolveVaultAssetUrl,
+  saveVaultAsset,
+  type VaultFileRecord,
+} from "@/lib/modus-vault";
 
 export const QUICK_ROW_EMOJIS = [
   "🚀",
@@ -393,6 +400,41 @@ function readBlobAsDataUrl(file: File): Promise<string> {
     reader.onerror = () => reject(new Error("Could not read file"));
     reader.readAsDataURL(file);
   });
+}
+
+function DbAssetImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
+  const needsAsync = isModusAssetUrl(src);
+  const [asyncResolved, setAsyncResolved] = React.useState<{ key: string; url: string } | null>(
+    null,
+  );
+
+  React.useEffect(() => {
+    if (!needsAsync) return;
+    let cancelled = false;
+    void resolveVaultAssetUrl(src).then((url) => {
+      if (!cancelled) setAsyncResolved({ key: src, url });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsAsync, src]);
+
+  const resolved = !needsAsync ? src : asyncResolved?.key === src ? asyncResolved.url : "";
+  if (!resolved) {
+    return (
+      <span
+        className={`inline-block animate-pulse bg-surface${className ? ` ${className}` : ""}`}
+      />
+    );
+  }
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={resolved} alt={alt} className={className} />;
+}
+
+async function openResolvedDbFile(rawSrc: string): Promise<void> {
+  const resolved = isModusAssetUrl(rawSrc) ? await resolveVaultAssetUrl(rawSrc) : rawSrc;
+  const href = sanitizeSafeFileUrl(resolved);
+  if (href) window.open(href, "_blank", "noopener,noreferrer");
 }
 
 export interface DbCellValueProps {
@@ -1046,12 +1088,18 @@ export function DbCellValue({
       if (!fileList || fileList.length === 0) return;
       const next: DbFileItem[] = [...items];
       for (const file of Array.from(fileList)) {
-        if (file.size > 15 * 1024 * 1024) continue;
+        if (file.size > 20 * 1024 * 1024) continue;
         try {
-          const dataUrl = await readBlobAsDataUrl(file);
+          let src: string;
+          try {
+            src = await saveVaultAsset(file);
+          } catch {
+            if (file.size > 15 * 1024 * 1024) continue;
+            src = await readBlobAsDataUrl(file);
+          }
           next.push({
             name: file.name,
-            src: dataUrl,
+            src,
             type: file.type || undefined,
             size: file.size,
           });
@@ -1060,6 +1108,30 @@ export function DbCellValue({
         }
       }
       onUpdateValue(row.id, prop.id, next);
+    };
+
+    const handleUploadClick = () => {
+      if (getActiveSafTreeUri()) {
+        void pickAndSaveNativeSafAsset("*/*")
+          .then((imported) => {
+            if (!imported) return;
+            onUpdateValue(row.id, prop.id, [
+              ...items,
+              {
+                name: imported.fileName,
+                src: imported.assetUrl,
+                type: imported.mimeType || undefined,
+                size: imported.size,
+              },
+            ]);
+          })
+          .catch(() => {
+            // Fall back to standard WebView file chooser if native picker fails.
+            fileInputRef.current?.click();
+          });
+        return;
+      }
+      fileInputRef.current?.click();
     };
 
     return (
@@ -1076,16 +1148,18 @@ export function DbCellValue({
                   if (img) {
                     setLightboxFile(item);
                   } else {
-                    const href = sanitizeSafeFileUrl(item.src);
-                    if (href) window.open(href, "_blank", "noopener,noreferrer");
+                    void openResolvedDbFile(item.src);
                   }
                 }}
                 title={item.name}
                 className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border border-border/70 bg-surface/60 px-1.5 py-0.5 text-[11px] font-medium text-foreground hover:border-brand-purple/40"
               >
                 {img ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={item.src} alt={item.name} className="size-4 rounded-xs object-cover" />
+                  <DbAssetImage
+                    src={item.src}
+                    alt={item.name}
+                    className="size-4 rounded-xs object-cover"
+                  />
                 ) : (
                   <PikaIcon icon={FileIcon} className="size-3 shrink-0 text-muted-foreground" />
                 )}
@@ -1125,7 +1199,7 @@ export function DbCellValue({
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={handleUploadClick}
                     className="h-7 gap-1 px-2 text-[11px]"
                   >
                     <PikaIcon icon={UploadUpIcon} className="size-3" aria-hidden="true" />
@@ -1146,8 +1220,7 @@ export function DbCellValue({
                             if (isImageFileItem(f)) {
                               setLightboxFile(f);
                             } else {
-                              const href = sanitizeSafeFileUrl(f.src);
-                              if (href) window.open(href, "_blank", "noopener,noreferrer");
+                              void openResolvedDbFile(f.src);
                             }
                           }}
                           className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left hover:underline"
@@ -1228,8 +1301,7 @@ export function DbCellValue({
             </DialogHeader>
             {lightboxFile && (
               <div className="flex max-h-[70vh] items-center justify-center overflow-auto rounded-lg bg-surface/40 p-2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <DbAssetImage
                   src={lightboxFile.src}
                   alt={lightboxFile.name}
                   className="max-h-[65vh] rounded-md object-contain"

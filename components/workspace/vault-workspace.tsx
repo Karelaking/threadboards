@@ -80,6 +80,7 @@ import {
   SidebarProvider,
   SidebarRail,
   SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { VaultPageGlyph } from "@/components/editor/page-customization";
 import { VaultOnboarding } from "@/components/workspace/vault-onboarding";
@@ -524,6 +525,29 @@ const VaultTreeBranch = React.memo(function VaultTreeBranch({
  * Full Notion/Obsidian-style Vault Workspace shared by `/home`, `/library`, `/canvas`, and `/map`.
  * Syncs `.md` files and `.threadboard/config.json` overrides seamlessly with the user's local vault.
  */
+function MobileSidebarAutoClose({
+  closeRef,
+  routeKey,
+}: {
+  closeRef: React.MutableRefObject<() => void>;
+  routeKey: string;
+}) {
+  const { isMobile, openMobile, setOpenMobile } = useSidebar();
+  React.useEffect(() => {
+    closeRef.current = () => {
+      if (isMobile) setOpenMobile(false);
+    };
+  }, [closeRef, isMobile, setOpenMobile]);
+  const prevKeyRef = React.useRef(routeKey);
+  React.useEffect(() => {
+    if (prevKeyRef.current !== routeKey) {
+      prevKeyRef.current = routeKey;
+      if (isMobile && openMobile) setOpenMobile(false);
+    }
+  }, [isMobile, openMobile, routeKey, setOpenMobile]);
+  return null;
+}
+
 export function VaultWorkspace({
   routeMode,
   routeWorkspaceSlug,
@@ -576,6 +600,10 @@ export function VaultWorkspace({
   const seededMirrorVaultRef = React.useRef<string | null>(null);
   const activeVaultRootForP2p = directVaultRootForP2p ?? mirrorVaultRootForP2p;
   const [revisitOnboarding, setRevisitOnboarding] = React.useState(false);
+  const closeMobileSidebarRef = React.useRef<() => void>(() => {});
+  const closeMobileSidebar = React.useCallback(() => {
+    closeMobileSidebarRef.current();
+  }, []);
   const [globalConfig, setGlobalConfig] = React.useState<ModusGlobalConfig>(
     () => DEFAULT_GLOBAL_CONFIG,
   );
@@ -1434,6 +1462,7 @@ export function VaultWorkspace({
 
   const navigateToNote = React.useCallback(
     async (notePath: string) => {
+      closeMobileSidebar();
       setSettingsOpen(false);
       const outgoingPath = displayedEditorPathRef.current;
       const isSwitchingFile = Boolean(outgoingPath && outgoingPath !== notePath);
@@ -1460,7 +1489,7 @@ export function VaultWorkspace({
       }
       openFileInWorkspace(notePath);
     },
-    [commitVersionSnapshot, flushPendingSave, openFileInWorkspace],
+    [closeMobileSidebar, commitVersionSnapshot, flushPendingSave, openFileInWorkspace],
   );
 
   const handleMarkdownChange = React.useCallback(
@@ -1912,6 +1941,7 @@ export function VaultWorkspace({
   };
 
   const handleCreateOrOpenVaultInWorkspace = async () => {
+    closeMobileSidebar();
     if (isNativeAppVaultSupported()) {
       await flushPendingSave();
       setSettingsOpen(false);
@@ -2080,6 +2110,10 @@ export function VaultWorkspace({
 
   return (
     <SidebarProvider data-vault-workspace="true">
+      <MobileSidebarAutoClose
+        closeRef={closeMobileSidebarRef}
+        routeKey={`${routeMode}:${activeNotePath ?? ""}:${settingsOpen ? "1" : "0"}`}
+      />
       <a
         href="#workspace-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-xs focus:font-medium focus:text-foreground focus:outline-2 focus:outline-brand-purple"
@@ -2178,7 +2212,10 @@ export function VaultWorkspace({
                       <Link
                         href="/home"
                         replace={hasActiveRouteNote || routeMode !== "overview"}
-                        onClick={() => setSettingsOpen(false)}
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          closeMobileSidebar();
+                        }}
                         aria-label="Home"
                       />
                     }
@@ -2196,7 +2233,10 @@ export function VaultWorkspace({
                       <Link
                         href="/library"
                         replace={hasActiveRouteNote || routeMode !== "overview"}
-                        onClick={() => setSettingsOpen(false)}
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          closeMobileSidebar();
+                        }}
                         aria-label="Library"
                       />
                     }
@@ -2218,7 +2258,10 @@ export function VaultWorkspace({
                       <Link
                         href="/canvas"
                         replace={hasActiveRouteNote || routeMode !== "overview"}
-                        onClick={() => setSettingsOpen(false)}
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          closeMobileSidebar();
+                        }}
                         aria-label="Canvas"
                       />
                     }
@@ -2236,7 +2279,10 @@ export function VaultWorkspace({
                       <Link
                         href="/map"
                         replace={hasActiveRouteNote || routeMode !== "overview"}
-                        onClick={() => setSettingsOpen(false)}
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          closeMobileSidebar();
+                        }}
                         aria-label="Vault Map"
                       />
                     }
@@ -2249,9 +2295,10 @@ export function VaultWorkspace({
                 <SidebarMenuItem className="group-data-[collapsible=icon]:hidden">
                   <SidebarMenuButton
                     type="button"
-                    onClick={() =>
-                      void handleCreateFileDirect(routeMode === "canvas" ? "canvas" : "note")
-                    }
+                    onClick={() => {
+                      closeMobileSidebar();
+                      void handleCreateFileDirect(routeMode === "canvas" ? "canvas" : "note");
+                    }}
                   >
                     <PikaIcon icon={PencilEditIcon} className="size-4" aria-hidden="true" />
                     <span>New page</span>
@@ -2261,7 +2308,10 @@ export function VaultWorkspace({
                 <SidebarMenuItem className="group-data-[collapsible=icon]:hidden">
                   <SidebarMenuButton
                     type="button"
-                    onClick={() => void handleCreateFileDirect("database")}
+                    onClick={() => {
+                      closeMobileSidebar();
+                      void handleCreateFileDirect("database");
+                    }}
                   >
                     <PikaIcon icon={DatabaseIcon} className="size-4" aria-hidden="true" />
                     <span>New database</span>
@@ -2381,7 +2431,10 @@ export function VaultWorkspace({
               )}
               <button
                 type="button"
-                onClick={() => void handleCreateFileDirect("note")}
+                onClick={() => {
+                  closeMobileSidebar();
+                  void handleCreateFileDirect("note");
+                }}
                 className="mt-0.5 flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-[12.5px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-brand-purple"
               >
                 <PikaIcon icon={PlusIcon} className="size-3.5 shrink-0" aria-hidden="true" />
@@ -2415,6 +2468,7 @@ export function VaultWorkspace({
                 setHistoryOpen(false);
                 setSettingsInitialSection("vault");
                 setSettingsOpen((prev) => !prev);
+                closeMobileSidebar();
               }}
               className={cn(
                 "flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-[12.5px] transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple",
@@ -2486,6 +2540,7 @@ export function VaultWorkspace({
                       disabled={vaultSwitcherBusyId !== null}
                       onClick={() => {
                         if (!isCurrent) {
+                          closeMobileSidebar();
                           void handleSwitchSavedVault(entry.id);
                         }
                       }}
