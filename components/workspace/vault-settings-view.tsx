@@ -323,7 +323,7 @@ export function VaultSettingsView({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-full flex-col gap-6 px-3 py-5 sm:px-5 sm:py-6">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-5 py-6 sm:px-8 sm:py-7">
       {/* Minimal header — single title level, zero duplicate breadcrumbs */}
       <header className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -357,11 +357,11 @@ export function VaultSettingsView({
         </div>
       </header>
 
-      <div className="flex flex-col gap-5 md:flex-row md:items-start md:gap-6">
+      <div className="flex flex-col gap-5 md:flex-row md:items-start md:gap-8">
         {/* Category navigation rail — clean tint, no ghost border+shadow */}
         <nav
           aria-label="Settings categories"
-          className="flex gap-1 overflow-x-auto border-b border-border/70 pb-3 md:sticky md:top-6 md:w-48 md:shrink-0 md:flex-col md:overflow-visible md:border-b-0 md:pb-0"
+          className="flex gap-1 overflow-x-auto border-b border-border/70 pb-3 md:sticky md:top-6 md:w-52 md:shrink-0 md:flex-col md:overflow-visible md:border-b-0 md:pb-0"
         >
           {SETTINGS_SECTIONS.map((item) => {
             const active = section === item.id;
