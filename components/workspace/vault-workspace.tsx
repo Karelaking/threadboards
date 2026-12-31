@@ -84,7 +84,7 @@ import {
 import { VaultPageGlyph } from "@/components/editor/page-customization";
 import { VaultOnboarding } from "@/components/workspace/vault-onboarding";
 import { UpdateBanner } from "@/components/workspace/update-banner";
-import { VaultSettingsDialog } from "@/components/workspace/vault-settings-dialog";
+import { VaultSettingsView } from "@/components/workspace/vault-settings-view";
 import { VaultWorkspaceSkeleton } from "@/components/workspace/vault-skeleton";
 import {
   downloadLatestUpdateSilently,
@@ -1226,6 +1226,7 @@ export function VaultWorkspace({
 
   const navigateToNote = React.useCallback(
     async (notePath: string) => {
+      setSettingsOpen(false);
       const outgoingPath = displayedEditorPathRef.current;
       const isSwitchingFile = Boolean(outgoingPath && outgoingPath !== notePath);
       const outgoingContent =
@@ -1838,7 +1839,7 @@ export function VaultWorkspace({
     ? isDatabaseFilePath(displayedEditorFile.path)
     : false;
   const usesViewportCanvasShell = Boolean(
-    displayedEditorFile || routeMode === "map" || routeMode === "canvas",
+    !settingsOpen && (displayedEditorFile || routeMode === "map" || routeMode === "canvas"),
   );
 
   const deleteFolderStats = deleteFolderTarget
@@ -1977,6 +1978,7 @@ export function VaultWorkspace({
                       <Link
                         href="/home"
                         replace={hasActiveRouteNote || routeMode !== "overview"}
+                        onClick={() => setSettingsOpen(false)}
                         aria-label="Home"
                       />
                     }
@@ -1994,6 +1996,7 @@ export function VaultWorkspace({
                       <Link
                         href="/library"
                         replace={hasActiveRouteNote || routeMode !== "overview"}
+                        onClick={() => setSettingsOpen(false)}
                         aria-label="Library"
                       />
                     }
@@ -2015,6 +2018,7 @@ export function VaultWorkspace({
                       <Link
                         href="/canvas"
                         replace={hasActiveRouteNote || routeMode !== "overview"}
+                        onClick={() => setSettingsOpen(false)}
                         aria-label="Canvas"
                       />
                     }
@@ -2032,6 +2036,7 @@ export function VaultWorkspace({
                       <Link
                         href="/map"
                         replace={hasActiveRouteNote || routeMode !== "overview"}
+                        onClick={() => setSettingsOpen(false)}
                         aria-label="Vault Map"
                       />
                     }
@@ -2205,11 +2210,26 @@ export function VaultWorkspace({
           <div className="flex flex-col gap-0.5 group-data-[collapsible=icon]:hidden">
             <button
               type="button"
-              onClick={() => setSettingsOpen(true)}
-              className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-[12.5px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-brand-purple"
+              aria-current={settingsOpen ? "page" : undefined}
+              onClick={() => {
+                setHistoryOpen(false);
+                setSettingsOpen((prev) => !prev);
+              }}
+              className={cn(
+                "flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-[12.5px] transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple",
+                settingsOpen
+                  ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                  : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+              )}
             >
               <PikaIcon icon={Settings01Icon} className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>Vault settings</span>
+              <span className="flex-1 text-left">Settings</span>
+              {(updateStatus.phase === "ready" || updateStatus.phase === "available") && (
+                <span
+                  className="size-1.5 shrink-0 rounded-full bg-brand-purple"
+                  aria-label="Update available"
+                />
+              )}
             </button>
           </div>
 
@@ -2578,8 +2598,25 @@ export function VaultWorkspace({
           </div>
         )}
 
-        {/* Route Content: Version diff editor, active Canvas / Block Editor / Project Graph Map / Library */}
-        {historyOpen && displayedEditorFile ? (
+        {/* Route Content: Full-page Settings, Version diff editor, active Canvas / Block Editor / Project Graph Map / Library */}
+        {settingsOpen ? (
+          <VaultSettingsView
+            config={vaultState.config}
+            globalConfig={globalConfig}
+            vaultState={vaultState}
+            onBack={() => setSettingsOpen(false)}
+            onConfigUpdated={handleConfigUpdated}
+            onGlobalConfigUpdated={setGlobalConfig}
+            onSyncDisk={() => void handleSyncDiskPermission()}
+            onOpenOnboarding={() => {
+              setSettingsOpen(false);
+              setRevisitOnboarding(true);
+            }}
+            updateStatus={updateStatus}
+            onCheckForUpdates={() => void handleCheckForUpdates()}
+            onRestartAndUpdate={() => void handleRestartAndUpdate()}
+          />
+        ) : historyOpen && displayedEditorFile ? (
           <NodeHistoryDiffView
             state={nodeHistoryState}
             filePath={displayedEditorFile.path}
@@ -2986,25 +3023,6 @@ export function VaultWorkspace({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      {/* Vault & Global Settings (`Project .modus/config.json` vs `Browser Storage`) */}
-      <VaultSettingsDialog
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        config={vaultState.config}
-        globalConfig={globalConfig}
-        vaultState={vaultState}
-        onConfigUpdated={handleConfigUpdated}
-        onGlobalConfigUpdated={setGlobalConfig}
-        onSyncDisk={() => void handleSyncDiskPermission()}
-        onOpenOnboarding={() => {
-          setSettingsOpen(false);
-          setRevisitOnboarding(true);
-        }}
-        updateStatus={updateStatus}
-        onCheckForUpdates={() => void handleCheckForUpdates()}
-        onRestartAndUpdate={() => void handleRestartAndUpdate()}
-      />
 
       {!updateBannerDismissed && (
         <UpdateBanner

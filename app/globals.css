@@ -594,6 +594,33 @@
   font-size: 1.075rem;
 }
 
+/* Optional subtle line/block number gutter in visual editor (zero ProseMirror mutation) */
+.modus-blocknote.modus-show-line-numbers .bn-editor {
+  counter-reset: modus-block-line;
+  padding-inline-start: 2.75rem;
+}
+
+.modus-blocknote.modus-show-line-numbers .bn-block-outer {
+  position: relative;
+  counter-increment: modus-block-line;
+}
+
+.modus-blocknote.modus-show-line-numbers .bn-block-outer::before {
+  content: counter(modus-block-line);
+  position: absolute;
+  top: 0.3em;
+  left: -2.25rem;
+  width: 1.75rem;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  color: color-mix(in oklab, var(--muted-foreground) 52%, transparent);
+  pointer-events: none;
+  user-select: none;
+}
+
 .modus-blocknote [data-content-type="heading"] {
   font-family: var(--font-heading);
   letter-spacing: -0.025em;

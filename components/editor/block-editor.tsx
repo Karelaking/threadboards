@@ -314,6 +314,7 @@ function BlockEditorSession({
 
   const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
   const editorColumnRef = React.useRef<HTMLDivElement | null>(null);
+  const sourceGutterRef = React.useRef<HTMLDivElement | null>(null);
   const titleInputRef = React.useRef<HTMLTextAreaElement | null>(null);
   const openSlashMenuRef = React.useRef<(() => void) | null>(null);
   const insertLinksTextRef = React.useRef<((targets: VaultFileRecord[]) => void) | null>(null);
@@ -2246,15 +2247,43 @@ function BlockEditorSession({
                       <span className="font-medium text-foreground">Markdown source</span>
                       <span>Synced with blocks</span>
                     </div>
-                    <textarea
-                      value={rawSource}
-                      readOnly={isPageLocked}
-                      aria-label="Raw Markdown source editor"
-                      onChange={(e) => handleRawMarkdownChange(e.target.value)}
-                      rows={22}
-                      spellCheck={false}
-                      className="min-h-104 w-full resize-y rounded-lg border border-border bg-background p-3 font-mono text-[13px] leading-relaxed text-foreground outline-none focus-visible:ring-2 focus-visible:ring-brand-purple"
-                    />
+                    {settings.showLineNumbers ? (
+                      <div className="flex min-h-104 w-full overflow-hidden rounded-lg border border-border bg-background focus-within:ring-2 focus-within:ring-brand-purple">
+                        <div
+                          ref={sourceGutterRef}
+                          aria-hidden="true"
+                          className="shrink-0 overflow-hidden border-r border-border/70 bg-surface/50 px-2.5 py-3 text-right font-mono text-[13px] leading-relaxed text-muted-foreground/55 tabular-nums select-none"
+                        >
+                          {rawSource.split("\n").map((_, idx) => (
+                            <div key={idx}>{idx + 1}</div>
+                          ))}
+                        </div>
+                        <textarea
+                          value={rawSource}
+                          readOnly={isPageLocked}
+                          aria-label="Raw Markdown source editor"
+                          onChange={(e) => handleRawMarkdownChange(e.target.value)}
+                          onScroll={(e) => {
+                            if (sourceGutterRef.current) {
+                              sourceGutterRef.current.scrollTop = e.currentTarget.scrollTop;
+                            }
+                          }}
+                          rows={22}
+                          spellCheck={false}
+                          className="min-h-104 w-full flex-1 resize-y bg-transparent p-3 font-mono text-[13px] leading-relaxed text-foreground outline-none"
+                        />
+                      </div>
+                    ) : (
+                      <textarea
+                        value={rawSource}
+                        readOnly={isPageLocked}
+                        aria-label="Raw Markdown source editor"
+                        onChange={(e) => handleRawMarkdownChange(e.target.value)}
+                        rows={22}
+                        spellCheck={false}
+                        className="min-h-104 w-full resize-y rounded-lg border border-border bg-background p-3 font-mono text-[13px] leading-relaxed text-foreground outline-none focus-visible:ring-2 focus-visible:ring-brand-purple"
+                      />
+                    )}
                   </div>
                 )}
               </div>

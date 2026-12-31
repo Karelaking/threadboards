@@ -202,6 +202,7 @@ const DEFAULT_INLINE_SETTINGS: VaultEditorSettings = {
   editorWidth: "wide",
   showWordCount: true,
   showOutline: true,
+  showLineNumbers: false,
   autoSaveMs: 1200,
 };
 
@@ -2903,6 +2904,7 @@ export const BlockNoteSurface = React.memo(function BlockNoteSurface({
     fontStyle === "mono" ? "font-mono" : fontStyle === "serif" ? "font-serif" : "font-sans";
   const sizeClass =
     fontSize === "sm" ? "modus-bn-sm" : fontSize === "lg" ? "modus-bn-lg" : "modus-bn-md";
+  const lineNumbersClass = settings?.showLineNumbers ? "modus-show-line-numbers" : "";
 
   return (
     <InlineDbHostContext.Provider value={hostCtxValue}>
@@ -2913,7 +2915,7 @@ export const BlockNoteSurface = React.memo(function BlockNoteSurface({
         onInputCapture={markUserInteracted}
         onDropCapture={markUserInteracted}
         onPointerDownCapture={markUserInteracted}
-        className={`modus-blocknote ${fontClass} ${sizeClass} min-h-104 w-full`}
+        className={`modus-blocknote ${fontClass} ${sizeClass} ${lineNumbersClass} min-h-104 w-full`}
       >
         {parseWarning && (
           <div
