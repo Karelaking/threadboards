@@ -122,7 +122,7 @@ function LinkedPageCard({
                     {description}
                   </span>
                 )}
-                <span className="truncate font-mono text-[10.5px] text-muted-foreground/80">
+                <span className="truncate font-mono text-[11px] text-muted-foreground/80">
                   {metaParts.join(" · ")}
                 </span>
               </div>
@@ -278,7 +278,7 @@ export function LinkedPagesPanel({
                   )}
                 >
                   {item.label}
-                  <span className="ms-1 font-mono text-[10px] opacity-70">{item.count}</span>
+                  <span className="ms-1 font-mono text-[11px] opacity-70">{item.count}</span>
                 </button>
               ))}
             </div>

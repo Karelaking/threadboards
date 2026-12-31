@@ -500,7 +500,7 @@ const VaultTreeBranch = React.memo(function VaultTreeBranch({
 
 /**
  * Full Notion/Obsidian-style Vault Workspace shared by `/home`, `/library`, `/canvas`, and `/map`.
- * Syncs `.md` files and `.modus/config.json` overrides seamlessly with the user's local vault.
+ * Syncs `.md` files and `.threadboard/config.json` overrides seamlessly with the user's local vault.
  */
 export function VaultWorkspace({
   routeMode,
@@ -1900,7 +1900,7 @@ export function VaultWorkspace({
               <PikaIcon icon={SearchIcon} className="size-3.5 shrink-0" aria-hidden="true" />
               <span className="truncate">Search pages</span>
             </span>
-            <kbd className="rounded bg-sidebar-accent px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+            <kbd className="rounded bg-sidebar-accent px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
               Ctrl+K
             </kbd>
           </button>
@@ -2376,7 +2376,7 @@ export function VaultWorkspace({
                           Find notes and canvases across this vault.
                         </p>
                       </div>
-                      <kbd className="shrink-0 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                      <kbd className="shrink-0 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                         Ctrl / ⌘ K
                       </kbd>
                     </div>
@@ -2387,7 +2387,7 @@ export function VaultWorkspace({
                           Collapse it for more writing space.
                         </p>
                       </div>
-                      <kbd className="shrink-0 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                      <kbd className="shrink-0 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                         Ctrl / ⌘ B
                       </kbd>
                     </div>

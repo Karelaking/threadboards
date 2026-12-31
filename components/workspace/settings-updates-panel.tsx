@@ -334,7 +334,7 @@ export function SettingsUpdatesPanel({
             type="button"
             aria-expanded={showEarlier}
             onClick={() => setShowEarlier((prev) => !prev)}
-            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-2.5 text-left text-[13px] font-medium text-foreground transition-colors hover:text-brand-purple focus-visible:outline-2 focus-visible:outline-brand-purple pointer-coarse:min-h-10"
+            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-2.5 text-left text-[13px] font-medium text-foreground transition-colors hover:text-brand-purple focus-visible:outline-2 focus-visible:outline-brand-purple motion-reduce:transition-none pointer-coarse:min-h-10"
           >
             <span>Earlier releases ({earlierReleases.length})</span>
             <PikaIcon

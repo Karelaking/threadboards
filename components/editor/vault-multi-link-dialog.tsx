@@ -207,11 +207,11 @@ export function VaultMultiLinkDialog({
                               <span className="truncate text-xs font-medium text-foreground">
                                 {file.title}
                               </span>
-                              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                                 {isCanvas ? "Canvas" : "Page"}
                               </span>
                               {isLinked && (
-                                <span className="shrink-0 text-[10px] text-brand-purple">
+                                <span className="shrink-0 text-[11px] text-brand-purple">
                                   Linked
                                 </span>
                               )}

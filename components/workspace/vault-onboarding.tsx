@@ -182,7 +182,7 @@ function SampleVaultPreview() {
 
 /**
  * Obsidian-like Vault onboarding view: connects a real local drive folder via the File System
- * Access API and initializes the site-managed `.modus/config.json` file on disk.
+ * Access API and initializes the site-managed `.threadboard/config.json` file on disk.
  */
 export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardingProps) {
   const [vaultPathLabel, setVaultPathLabel] = React.useState("");

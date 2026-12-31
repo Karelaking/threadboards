@@ -669,7 +669,7 @@ export function CommentsPanel({
               <TabsTrigger value="open" className="text-xs">
                 <span>Open</span>
                 {openThreads.length > 0 && (
-                  <Badge variant="secondary" className="h-4 min-w-4 px-1 font-mono text-[10px]">
+                  <Badge variant="secondary" className="h-4.5 min-w-4.5 px-1.5 font-mono text-[11px]">
                     {openThreads.length}
                   </Badge>
                 )}
@@ -677,7 +677,7 @@ export function CommentsPanel({
               <TabsTrigger value="resolved" className="text-xs">
                 <span>Resolved</span>
                 {resolvedThreads.length > 0 && (
-                  <Badge variant="secondary" className="h-4 min-w-4 px-1 font-mono text-[10px]">
+                  <Badge variant="secondary" className="h-4.5 min-w-4.5 px-1.5 font-mono text-[11px]">
                     {resolvedThreads.length}
                   </Badge>
                 )}
@@ -717,7 +717,7 @@ export function CommentsPanel({
               />
               <SheetTitle className="text-sm font-semibold">Comments</SheetTitle>
               {openThreads.length > 0 && (
-                <Badge variant="secondary" className="font-mono text-[10px]">
+                <Badge variant="secondary" className="font-mono text-[11px]">
                   {openThreads.length} open
                 </Badge>
               )}
@@ -745,7 +745,7 @@ export function CommentsPanel({
           <PikaIcon icon={ChatIcon} className="size-4 text-muted-foreground" aria-hidden="true" />
           <h2 className="truncate text-[13px] font-semibold text-foreground">Comments</h2>
           {openThreads.length > 0 && (
-            <Badge variant="secondary" className="font-mono text-[10px]">
+            <Badge variant="secondary" className="font-mono text-[11px]">
               {openThreads.length}
             </Badge>
           )}

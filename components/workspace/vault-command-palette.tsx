@@ -958,7 +958,7 @@ export function VaultCommandPalette({
                     >
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-medium text-foreground">{link.label}</div>
-                        <div className="truncate font-mono text-[10px] text-muted-foreground">
+                        <div className="truncate font-mono text-[11px] text-muted-foreground">
                           {link.url}
                         </div>
                       </div>

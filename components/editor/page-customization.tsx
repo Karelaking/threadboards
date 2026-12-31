@@ -334,7 +334,7 @@ export function PageIconPickerPopover({
                   {searchResults.length === 0 ? (
                     <p className="py-4 text-center text-xs text-muted-foreground">
                       No match for “{query.trim()}”. Press{" "}
-                      <kbd className="rounded border border-border bg-surface px-1 py-0.5 font-mono text-[10px]">
+                      <kbd className="rounded border border-border bg-surface px-1 py-0.5 font-mono text-[11px]">
                         {osShortcut}
                       </kbd>{" "}
                       to insert any system emoji.
@@ -457,7 +457,7 @@ export function PageIconPickerPopover({
                 type="button"
                 title={`Focus input and press ${osShortcut} for every native system emoji`}
                 onClick={() => searchInputRef.current?.focus()}
-                className="shrink-0 cursor-pointer rounded px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="shrink-0 cursor-pointer rounded px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 {osShortcut}
               </button>

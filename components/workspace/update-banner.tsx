@@ -83,7 +83,7 @@ export function UpdateBanner({
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss update notification"
-        className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-brand-purple"
+        className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-brand-purple motion-reduce:transition-none"
       >
         <PikaIcon icon={MultipleCrossCancelIcon} className="size-3.5" aria-hidden="true" />
       </button>

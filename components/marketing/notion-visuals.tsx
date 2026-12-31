@@ -1203,7 +1203,7 @@ export function CtaUnderlineWord({
 /**
  * Monochrome + brand-purple editorial SVG illustration for Vault Onboarding:
  * depicts a local folder holding crisp .md sheets, a floating draggable Notion block
- * card with drag-grip dots, and a site-managed .modus/config.json sync loop.
+ * card with drag-grip dots, and a site-managed .threadboard/config.json sync loop.
  */
 export function VaultOnboardingIllustration() {
   return (
