@@ -86,9 +86,10 @@ jobs:
       - name: Build Android APKs
         env:
           NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
         run: pnpm tauri android build --apk --ci
 
-      - name: Package (and optionally sign) Android APK
+      - name: Package (and sign) Android APK
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -111,39 +112,86 @@ jobs:
           fi
           echo "Found APK: $APK_SRC"
 
+          BUILD_TOOLS_DIR=$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          ZIPALIGN="${BUILD_TOOLS_DIR}/zipalign"
+          APKSIGNER="${BUILD_TOOLS_DIR}/apksigner"
+          if [ ! -x "$ZIPALIGN" ]; then
+            echo "::error::zipalign not found under ${ANDROID_HOME}/build-tools"
+            exit 1
+          fi
+          if [ ! -x "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under ${ANDROID_HOME}/build-tools"
+            exit 1
+          fi
+
+          # Align before signing so resources.arsc and uncompressed .so files load cleanly
+          # on Android 11+ and 16 KB page-size Android 15/16+ devices.
+          ALIGNED_APK="${RUNNER_TEMP}/threadboard-aligned.apk"
+          if "$ZIPALIGN" -P 16 -f -p 4 "$APK_SRC" "$ALIGNED_APK"; then
+            "$ZIPALIGN" -c -P 16 4 "$ALIGNED_APK"
+          else
+            echo "::warning::zipalign -P 16 unsupported; falling back to 4-byte alignment."
+            "$ZIPALIGN" -f -p 4 "$APK_SRC" "$ALIGNED_APK"
+            "$ZIPALIGN" -c 4 "$ALIGNED_APK"
+          fi
+
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
             KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-            APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -type f -name "apksigner" | sort -V | tail -n 1)
-            if [ -z "$APKSIGNER" ]; then
-              echo "::error::apksigner not found under ${ANDROID_HOME}/build-tools"
-              exit 1
-            fi
             OUT_APK="dist-mobile/Threadboard_${VERSION}_android.apk"
             "$APKSIGNER" sign \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
               --ks "$KEYSTORE_PATH" \
               --ks-key-alias "$ANDROID_KEY_ALIAS" \
               --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
               --key-pass "env:ANDROID_KEY_PASSWORD" \
               --out "$OUT_APK" \
-              "$APK_SRC"
-            "$APKSIGNER" verify "$OUT_APK"
+              "$ALIGNED_APK"
+            "$APKSIGNER" verify --verbose "$OUT_APK"
             echo "Signed Android APK: $OUT_APK"
           else
-            OUT_APK="dist-mobile/Threadboard_${VERSION}_android-unsigned.apk"
-            cp "$APK_SRC" "$OUT_APK"
+            # Android strictly refuses to install unsigned APKs. Fall back to a fresh
+            # debug keystore so the built APK is immediately installable for sideloading.
+            DEBUG_KEYSTORE="${RUNNER_TEMP}/debug.keystore"
+            DEBUG_PASS="android"
+            keytool -genkeypair -v \
+              -keystore "$DEBUG_KEYSTORE" \
+              -storetype PKCS12 \
+              -storepass "$DEBUG_PASS" \
+              -alias threadboard-debug \
+              -keypass "$DEBUG_PASS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Threadboard Debug,O=Threadboard,C=US"
+            OUT_APK="dist-mobile/Threadboard_${VERSION}_android-debug-signed.apk"
+            "$APKSIGNER" sign \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --ks "$DEBUG_KEYSTORE" \
+              --ks-key-alias threadboard-debug \
+              --ks-pass "pass:${DEBUG_PASS}" \
+              --key-pass "pass:${DEBUG_PASS}" \
+              --out "$OUT_APK" \
+              "$ALIGNED_APK"
+            "$APKSIGNER" verify --verbose "$OUT_APK"
+            echo "Debug-signed Android APK: $OUT_APK"
             {
-              echo "### Android APK (unsigned)"
-              echo "Built \`${OUT_APK}\` without signing secrets."
-              echo "To produce directly installable signed APKs, configure these repository secrets:"
+              echo "### Android APK (debug-signed fallback)"
+              echo "Built installable \`${OUT_APK}\` signed with a temporary debug keystore because release signing secrets are not configured."
+              echo "Users will need to uninstall a previous debug-signed build before installing a newer one."
+              echo "To enable persistent in-place upgrades, configure these repository secrets:"
               echo "\`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Clean up temporary Android keystore
+      - name: Clean up temporary Android signing files
         if: always()
         shell: bash
-        run: rm -f "${RUNNER_TEMP}/release.keystore"
+        run: rm -f "${RUNNER_TEMP}/release.keystore" "${RUNNER_TEMP}/debug.keystore" "${RUNNER_TEMP}/threadboard-aligned.apk"
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4

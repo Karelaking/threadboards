@@ -1,7 +1,150 @@
 {
-  "generatedAt": "2026-12-31T04:17:35.790Z",
-  "currentVersion": "0.6.2",
+  "generatedAt": "2026-12-31T12:48:40.882Z",
+  "currentVersion": "0.8.0",
   "releases": [
+    {
+      "version": "0.8.0",
+      "tag": "v0.8.0",
+      "date": "2026-12-31",
+      "groups": [
+        {
+          "name": "Features",
+          "items": [
+            {
+              "scope": "desktop,web",
+              "message": "Optimize desktop runtime, fix tvcs tests, add Neon download tracking (v0.8.0)"
+            },
+            {
+              "scope": "ui",
+              "message": "Redesign desktop update banner and add auto-detected landing downloads"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.7.0",
+      "tag": "v0.7.0",
+      "date": "2026-12-31",
+      "groups": [
+        {
+          "name": "Features",
+          "items": [
+            {
+              "scope": "docs",
+              "message": "Integrate Fumadocs with Obsidian-style non-technical Help docs"
+            },
+            {
+              "scope": "editor",
+              "message": "Add smart auto-pairing for brackets and quotes with Settings toggle"
+            },
+            {
+              "scope": "settings",
+              "message": "Replace popup with full-page categorized Settings and Editor line numbers"
+            },
+            {
+              "scope": "editor",
+              "message": "Redesign linked page hover preview with cover strip and mini-blocks"
+            },
+            {
+              "scope": "editor",
+              "message": "Render linked [[pages]] as compact chips with hover preview"
+            },
+            {
+              "scope": "settings",
+              "message": "Add Updates & Version page with git changelog viewer"
+            }
+          ]
+        },
+        {
+          "name": "Bug Fixes",
+          "items": [
+            {
+              "scope": "ci",
+              "message": "Resolve pnpm release age policy, docs async load, and cover narrowing"
+            },
+            {
+              "scope": "docs",
+              "message": "Set instant = false for Next.js 16.5 docs route params"
+            },
+            {
+              "scope": "docs",
+              "message": "Use fumadocs-ui/layouts/docs/page import path for v17"
+            },
+            {
+              "scope": "docs",
+              "message": "Import Fumadocs CSS in globals.css so Tailwind v4 resolves @apply utilities"
+            },
+            {
+              "scope": "editor",
+              "message": "Declare handleSourceKeyDown after isPageLocked"
+            },
+            {
+              "scope": "editor",
+              "message": "Gate outline rail on showOutline setting and add showLineNumbers default"
+            },
+            {
+              "scope": "editor",
+              "message": "Override BlockNote font tokens so Sans/Serif/Mono switching works"
+            },
+            {
+              "scope": "editor",
+              "message": "Align line numbers across editors and reduce horizontal padding"
+            },
+            {
+              "scope": "editor",
+              "message": "Polish linked page hover preview sizing, alignment, and hierarchy"
+            },
+            {
+              "scope": "ci",
+              "message": "Build unsigned iOS archive via xcodebuild without Apple API keys"
+            }
+          ]
+        },
+        {
+          "name": "Refactoring",
+          "items": [
+            {
+              "scope": "workspace",
+              "message": "Move Device sync button from sidebar into Settings"
+            }
+          ]
+        },
+        {
+          "name": "Styling",
+          "items": [
+            {
+              "scope": "ui",
+              "message": "Polish workspace typography floor, motion-reduce, and remove orphaned dialog"
+            },
+            {
+              "scope": "settings",
+              "message": "Use balanced max-w-5xl padding in Settings view"
+            },
+            {
+              "scope": "settings",
+              "message": "Reduce left/right padding in Settings view"
+            },
+            {
+              "scope": "settings",
+              "message": "Polish Settings into calm hairline Operate layout"
+            }
+          ]
+        },
+        {
+          "name": "Maintenance",
+          "items": [
+            {
+              "message": "Update pnpm-lock.yaml for Fumadocs packages"
+            },
+            {
+              "scope": "editor",
+              "message": "Remove Linked Pages footer section from note pages"
+            }
+          ]
+        }
+      ]
+    },
     {
       "version": "0.6.2",
       "tag": "v0.6.2",

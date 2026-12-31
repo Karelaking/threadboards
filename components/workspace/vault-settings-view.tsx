@@ -5,11 +5,14 @@ import { useTheme } from "next-themes";
 import { PikaIcon } from "@pikaicons/react";
 import {
   ArrowLeftIcon,
+  CalendarIcon,
   FolderIcon,
   PencilEditIcon,
   RefreshIcon,
   Settings01Icon,
 } from "@pikaicons/core-free";
+
+import { SettingsCalendarsPanel } from "@/components/workspace/settings-calendars-panel";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,7 +39,7 @@ import {
 } from "@/lib/modus-vault";
 import { cn } from "cn";
 
-export type SettingsSectionId = "vault" | "editor" | "general" | "updates";
+export type SettingsSectionId = "vault" | "editor" | "calendars" | "general" | "updates";
 
 interface VaultSettingsViewProps {
   config: ModusVaultConfig;
@@ -74,6 +77,12 @@ const SETTINGS_SECTIONS: ReadonlyArray<{
     icon: PencilEditIcon,
   },
   {
+    id: "calendars",
+    label: "Calendars",
+    description: "Read-only Google Calendar, Apple iCloud, and .ics feed sync.",
+    icon: CalendarIcon,
+  },
+  {
     id: "general",
     label: "General",
     description: "Local cache, safety prompts, onboarding, and disk access.",
@@ -102,7 +111,10 @@ function SettingRow({
     <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         {htmlFor ? (
-          <Label htmlFor={htmlFor} className="cursor-pointer text-[13px] font-medium text-foreground">
+          <Label
+            htmlFor={htmlFor}
+            className="cursor-pointer text-[13px] font-medium text-foreground"
+          >
             {label}
           </Label>
         ) : (
@@ -189,11 +201,9 @@ export function VaultSettingsView({
 
   const resolvedNameDraft = nameDraft ?? config.vaultName;
   const resolvedPathDraft = pathDraft ?? config.vaultPath;
-  const activeMeta =
-    SETTINGS_SECTIONS.find((item) => item.id === section) ?? SETTINGS_SECTIONS[0];
+  const activeMeta = SETTINGS_SECTIONS.find((item) => item.id === section) ?? SETTINGS_SECTIONS[0];
   const overrideCount = Object.keys(config.overrides).length;
-  const hasUpdateDot =
-    updateStatus?.phase === "ready" || updateStatus?.phase === "available";
+  const hasUpdateDot = updateStatus?.phase === "ready" || updateStatus?.phase === "available";
   const identityDirty =
     resolvedPathDraft.trim() !== config.vaultPath || resolvedNameDraft.trim() !== config.vaultName;
 
@@ -590,7 +600,7 @@ export function VaultSettingsView({
               <SettingRow
                 htmlFor="settings-auto-pair-brackets"
                 label="Auto-pair brackets & quotes"
-                description="Automatically closes (), [], {}, &quot;&quot;, &apos;&apos;, and backticks, wraps selections, and skips over closing characters."
+                description="Automatically closes (), [], {}, &quot;&quot;, '', and backticks, wraps selections, and skips over closing characters."
                 control={
                   <Switch
                     id="settings-auto-pair-brackets"
@@ -823,6 +833,12 @@ export function VaultSettingsView({
                   </Button>
                 }
               />
+            </div>
+          )}
+
+          {section === "calendars" && (
+            <div className="pt-4">
+              <SettingsCalendarsPanel />
             </div>
           )}
 

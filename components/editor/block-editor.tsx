@@ -439,7 +439,11 @@ function BlockEditorSession({
 
   const outgoingLinks = React.useMemo(() => {
     const base = getOutgoingLinksForFile(allFiles, file, rawSource);
-    if (!nativeLinks || nativeLinks.path !== file.path || nativeLinks.result.outgoing.length === 0) {
+    if (
+      !nativeLinks ||
+      nativeLinks.path !== file.path ||
+      nativeLinks.result.outgoing.length === 0
+    ) {
       return base;
     }
     const seen = new Set(base.map((f) => f.path));
@@ -2294,7 +2298,7 @@ function BlockEditorSession({
                           effectiveFont === "serif"
                             ? "font-serif tracking-[-0.02em]"
                             : effectiveFont === "mono"
-                              ? "font-mono tracking-[-0.025em]"
+                              ? "font-mono tracking-tight"
                               : "font-heading",
                         )}
                       />

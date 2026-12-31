@@ -46,6 +46,12 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  getVisibleExternalCalendarEvents,
+  getProviderLabel,
+  subscribeExternalCalendars,
+} from "@/lib/external-calendars";
+import type { ExternalCalendarEvent } from "@/lib/ical-parser";
+import {
   applyCalendarEventDropOrResize,
   createCalendarEventId,
   formatCalendarYmd,
@@ -128,6 +134,16 @@ export const ModusCalendarBlockView = React.memo(function ModusCalendarBlockView
     makeEmptyDraft(formatCalendarYmd(new Date())),
   );
   const [formError, setFormError] = React.useState<string | null>(null);
+  const [externalEvents, setExternalEvents] = React.useState<ExternalCalendarEvent[]>(() =>
+    getVisibleExternalCalendarEvents(),
+  );
+  const [activeExternal, setActiveExternal] = React.useState<ExternalCalendarEvent | null>(null);
+
+  React.useEffect(() => {
+    return subscribeExternalCalendars(() => {
+      setExternalEvents(getVisibleExternalCalendarEvents());
+    });
+  }, []);
 
   const commitDoc = React.useCallback(
     (updater: (prev: ModusCalendarDoc) => ModusCalendarDoc) => {
@@ -158,10 +174,17 @@ export const ModusCalendarBlockView = React.memo(function ModusCalendarBlockView
     [doc.defaultView],
   );
 
-  const calendarEvents = React.useMemo(
-    () => doc.events.map(toFullCalendarEvent),
-    [doc.events],
-  );
+  const calendarEvents = React.useMemo(() => {
+    const localItems = doc.events.map(toFullCalendarEvent);
+    const syncedItems = externalEvents.map((ev) => ({
+      ...toFullCalendarEvent(ev),
+      editable: false,
+      startEditable: false,
+      durationEditable: false,
+      classNames: ["modus-external-event"],
+    }));
+    return [...localItems, ...syncedItems];
+  }, [doc.events, externalEvents]);
 
   const openCreateDialog = (dateStr?: string) => {
     if (!editable) return;
@@ -171,6 +194,11 @@ export const ModusCalendarBlockView = React.memo(function ModusCalendarBlockView
   };
 
   const openEditDialog = (eventId: string) => {
+    const ext = externalEvents.find((ev) => ev.id === eventId);
+    if (ext) {
+      setActiveExternal(ext);
+      return;
+    }
     const target = doc.events.find((ev) => ev.id === eventId);
     if (!target) return;
     setDraft(makeDraftFromEvent(target));
@@ -270,7 +298,10 @@ export const ModusCalendarBlockView = React.memo(function ModusCalendarBlockView
     setSettingsOpen(false);
   };
 
-  const eventCountLabel = `${doc.events.length} ${doc.events.length === 1 ? "event" : "events"}`;
+  const eventCountLabel =
+    externalEvents.length > 0
+      ? `${doc.events.length} local · ${externalEvents.length} synced`
+      : `${doc.events.length} ${doc.events.length === 1 ? "event" : "events"}`;
 
   return (
     <div ref={hostRef} contentEditable={false} className="my-2.5 w-full">
@@ -452,8 +483,9 @@ export const ModusCalendarBlockView = React.memo(function ModusCalendarBlockView
 
           {doc.events.length === 0 && editable && (
             <p className="text-center text-xs text-muted-foreground">
-              Click any date or press <strong className="font-medium text-foreground">New event</strong>{" "}
-              to add events directly inside this note — no database required.
+              Click any date or press{" "}
+              <strong className="font-medium text-foreground">New event</strong> to add events
+              directly inside this note — no database required.
             </p>
           )}
         </CardContent>
@@ -501,7 +533,10 @@ export const ModusCalendarBlockView = React.memo(function ModusCalendarBlockView
             </div>
 
             <div className="flex items-center justify-between rounded-lg border border-border/70 bg-surface/50 px-3 py-2">
-              <label htmlFor="cal-ev-allday" className="cursor-pointer text-xs font-medium text-foreground">
+              <label
+                htmlFor="cal-ev-allday"
+                className="cursor-pointer text-xs font-medium text-foreground"
+              >
                 All-day event
               </label>
               <Switch
@@ -618,7 +653,12 @@ export const ModusCalendarBlockView = React.memo(function ModusCalendarBlockView
                 <span />
               )}
               <div className="flex items-center gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setDialogOpen(false)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setDialogOpen(false)}
+                >
                   {editable ? "Cancel" : "Close"}
                 </Button>
                 {editable && (
@@ -629,6 +669,67 @@ export const ModusCalendarBlockView = React.memo(function ModusCalendarBlockView
               </div>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(activeExternal)}
+        onOpenChange={(open) => {
+          if (!open) setActiveExternal(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                {activeExternal ? getProviderLabel(activeExternal.sourceProvider) : ""}
+              </span>
+              {activeExternal?.sourceName && (
+                <span className="text-[11px] text-muted-foreground">
+                  {activeExternal.sourceName}
+                </span>
+              )}
+              <span className="text-[11px] text-muted-foreground">Read-only</span>
+            </div>
+            <DialogTitle className="pt-1 text-base">{activeExternal?.title}</DialogTitle>
+            <DialogDescription className="text-xs tabular-nums">
+              {activeExternal
+                ? activeExternal.end
+                  ? `${activeExternal.start} → ${activeExternal.end}`
+                  : activeExternal.start
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+
+          {(activeExternal?.location || activeExternal?.notes) && (
+            <div className="space-y-2.5 text-xs text-foreground">
+              {activeExternal.location && (
+                <div>
+                  <p className="text-[11px] font-medium text-muted-foreground">Location</p>
+                  <p className="mt-0.5 break-words">{activeExternal.location}</p>
+                </div>
+              )}
+              {activeExternal.notes && (
+                <div>
+                  <p className="text-[11px] font-medium text-muted-foreground">Details</p>
+                  <p className="mt-0.5 max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-muted-foreground">
+                    {activeExternal.notes}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setActiveExternal(null)}
+            >
+              Close
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

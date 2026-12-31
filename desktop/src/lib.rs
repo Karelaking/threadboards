@@ -1,11 +1,14 @@
 mod banner_cache;
+mod calendar_sync;
+mod lan_sync;
 mod tvcs_commands;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
         .manage(tvcs_commands::WatcherState::default())
-        .manage(tvcs_commands::IndexCacheState::default());
+        .manage(tvcs_commands::IndexCacheState::default())
+        .manage(lan_sync::LanSyncState::default());
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let builder = builder
@@ -56,6 +59,17 @@ pub fn run() {
             banner_cache::banner_cache_get,
             banner_cache::banner_cache_put,
             banner_cache::banner_cache_delete,
+            calendar_sync::fetch_ical_feed,
+            lan_sync::lan_sync_start,
+            lan_sync::lan_sync_stop,
+            lan_sync::lan_sync_get_state,
+            lan_sync::lan_sync_now,
+            lan_sync::lan_sync_set_draft_pending,
+            lan_sync::lan_sync_create_pairing,
+            lan_sync::lan_sync_cancel_pairing,
+            lan_sync::lan_sync_pair,
+            lan_sync::lan_sync_remove_peer,
+            lan_sync::lan_sync_rename_device,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Threadboard");

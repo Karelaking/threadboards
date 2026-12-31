@@ -1765,3 +1765,7 @@ select[data-slot="native-select"]::-ms-expand {
     background-position: 160% 0;
   }
 }
+
+.modus-external-event {
+  border-style: dashed !important;
+}

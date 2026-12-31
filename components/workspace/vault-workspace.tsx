@@ -89,6 +89,7 @@ import {
   VaultSettingsView,
 } from "@/components/workspace/vault-settings-view";
 import { VaultWorkspaceSkeleton } from "@/components/workspace/vault-skeleton";
+import { loadExternalCalendarSettings, syncAllExternalCalendars } from "@/lib/external-calendars";
 import {
   downloadLatestUpdateSilently,
   formatUpdaterError,
@@ -120,11 +121,13 @@ const VaultLibraryView = dynamic(
   { ssr: false, loading: () => <VaultWorkspaceSkeleton mode="library" /> },
 );
 const VaultP2PSyncDialog = dynamic(
-  () => import("@/components/workspace/vault-p2p-sync-dialog").then((mod) => mod.VaultP2PSyncDialog),
+  () =>
+    import("@/components/workspace/vault-p2p-sync-dialog").then((mod) => mod.VaultP2PSyncDialog),
   { ssr: false },
 );
 const VaultCommandPalette = dynamic(
-  () => import("@/components/workspace/vault-command-palette").then((mod) => mod.VaultCommandPalette),
+  () =>
+    import("@/components/workspace/vault-command-palette").then((mod) => mod.VaultCommandPalette),
   { ssr: false },
 );
 const NodeHistoryDiffView = dynamic(
@@ -164,6 +167,7 @@ import {
   deleteVaultNote,
   findAvailableNotePath,
   flushManagedMapPersist,
+  getAbsoluteVaultPath,
   getCachedVaultSnapshot,
   grantSavedVaultPermission,
   listSavedVaults,
@@ -188,7 +192,15 @@ import {
   type VaultTreeNode,
 } from "@/lib/modus-vault";
 import { subscribeLocalVaultSyncEvents, subscribeVaultSyncEvents } from "@/lib/vault-sync-channel";
-import { vaultP2P } from "@/lib/vault-p2p/manager";
+import { listenVaultChanged } from "@/lib/vault-fs-native";
+import {
+  isLanSyncNativeAvailable,
+  lanSyncNow,
+  lanSyncSetDraftPending,
+  lanSyncStart,
+  lanSyncStop,
+  listenLanSyncState,
+} from "@/lib/vault-lan-sync-native";
 import { isStaticAppTarget } from "@/lib/platform";
 
 interface VaultWorkspaceProps {
@@ -661,11 +673,12 @@ export function VaultWorkspace({
         setSaveState("dirty");
       }
       // Capture automatic encrypted versions on save (throttled to 5 min; deduped by SHA-256).
-      void recordNodeVersionSnapshot(pending.path, pending.content, { manual: false }).catch(
-        () => {
-          // Non-fatal: version history must never block saving the active note.
-        },
-      );
+      void recordNodeVersionSnapshot(pending.path, pending.content, { manual: false }).catch(() => {
+        // Non-fatal: version history must never block saving the active note.
+      });
+      if (isLanSyncNativeAvailable()) {
+        void lanSyncNow().catch(() => {});
+      }
       setWorkspaceError(null);
       return true;
     } catch (err) {
@@ -734,16 +747,22 @@ export function VaultWorkspace({
     let idleHandle: number | null = null;
     const startupTimer = window.setTimeout(() => {
       if (typeof window.requestIdleCallback === "function") {
-        idleHandle = window.requestIdleCallback(() => {
-          void runSilentCheck();
-        }, { timeout: 4_000 });
+        idleHandle = window.requestIdleCallback(
+          () => {
+            void runSilentCheck();
+          },
+          { timeout: 4_000 },
+        );
       } else {
         void runSilentCheck();
       }
     }, 5_000);
-    const intervalId = window.setInterval(() => {
-      void runSilentCheck();
-    }, 6 * 60 * 60 * 1000);
+    const intervalId = window.setInterval(
+      () => {
+        void runSilentCheck();
+      },
+      6 * 60 * 60 * 1000,
+    );
     return () => {
       cancelled = true;
       window.clearTimeout(startupTimer);
@@ -753,6 +772,43 @@ export function VaultWorkspace({
       window.clearInterval(intervalId);
     };
   }, [globalConfig.autoCheckUpdates]);
+
+  // Automatic background sync for connected Google/iCloud/Outlook .ics calendars.
+  React.useEffect(() => {
+    let lastFocusSync = 0;
+    const runIfDue = (force = false) => {
+      const cfg = loadExternalCalendarSettings();
+      if (!cfg.autoSync) return;
+      const intervalMs = Math.max(5, cfg.intervalMinutes) * 60 * 1000;
+      const now = Date.now();
+      const anyDue = cfg.subscriptions.some((sub) => {
+        if (!sub.enabled) return false;
+        if (force || !sub.lastSyncedAt) return true;
+        const lastMs = Date.parse(sub.lastSyncedAt);
+        return !Number.isFinite(lastMs) || now - lastMs >= intervalMs;
+      });
+      if (anyDue) {
+        void syncAllExternalCalendars(true);
+      }
+    };
+
+    const startupTimer = window.setTimeout(() => runIfDue(true), 6_000);
+    // Heartbeat every minute so changing intervalMinutes in Settings takes effect immediately.
+    const intervalId = window.setInterval(() => runIfDue(false), 60_000);
+    const onFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusSync < 2 * 60 * 1000) return;
+      lastFocusSync = now;
+      runIfDue(false);
+    };
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      window.clearTimeout(startupTimer);
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, []);
 
   const commitVersionSnapshot = React.useCallback(
     async (targetPath: string | null | undefined, contentOverride?: string): Promise<void> => {
@@ -841,42 +897,63 @@ export function VaultWorkspace({
       if (!currentVaultId || event.vaultId !== currentVaultId) return;
       scheduleRefresh();
     });
+    let unlistenNativeChanged: (() => void) | null = null;
+    void listenVaultChanged(() => {
+      scheduleRefresh();
+    }).then((fn) => {
+      unlistenNativeChanged = fn;
+    });
     return () => {
       unsubscribe();
       unsubscribeLocal();
+      unlistenNativeChanged?.();
       if (syncTimer !== null) window.clearTimeout(syncTimer);
     };
   }, [refreshVault]);
 
-  // Device-to-device P2P sync lifecycle: keeps local CRDT cache warm for offline edits and
-  // defers incoming remote deltas while the active editor has unsaved changes.
+  // Native Rust LAN device sync lifecycle: auto-discovers paired devices on the same Wi-Fi
+  // and defers incoming disk writes whenever the active editor has unsaved changes.
+  const activeVaultIdForP2p =
+    vaultState.status === "ready" ? (vaultState.config?.vaultId ?? null) : null;
+  const activeVaultRootForP2p = vaultState.status === "ready" ? getAbsoluteVaultPath() : null;
+
   React.useEffect(() => {
-    vaultP2P.setDraftPendingChecker(
-      () =>
+    if (!isLanSyncNativeAvailable()) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void listenLanSyncState((next) => {
+      if (!active) return;
+      setP2pConnectedCount(
+        next.peers.filter((peer) => peer.state === "connected" || peer.state === "syncing").length,
+      );
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    const draftTimer = window.setInterval(() => {
+      const pending =
         pendingWriteRef.current !== null ||
         saveTimerRef.current !== null ||
         saveStateRef.current === "dirty" ||
-        saveStateRef.current === "saving",
-    );
-    const unsubscribe = vaultP2P.subscribe((next) => {
-      setP2pConnectedCount(next.peers.filter((peer) => peer.state === "connected").length);
-    });
+        saveStateRef.current === "saving";
+      void lanSyncSetDraftPending(pending).catch(() => {});
+    }, 450);
     return () => {
-      unsubscribe();
-      vaultP2P.setDraftPendingChecker(() => false);
-      vaultP2P.stop();
+      active = false;
+      window.clearInterval(draftTimer);
+      unlisten?.();
+      void lanSyncSetDraftPending(false).catch(() => {});
+      void lanSyncStop().catch(() => {});
     };
   }, []);
 
-  const activeVaultIdForP2p =
-    vaultState.status === "ready" ? (vaultState.config?.vaultId ?? null) : null;
   React.useEffect(() => {
-    if (!activeVaultIdForP2p) {
-      vaultP2P.stop();
+    if (!isLanSyncNativeAvailable()) return;
+    if (!activeVaultIdForP2p || !activeVaultRootForP2p) {
+      void lanSyncStop().catch(() => {});
       return;
     }
-    void vaultP2P.start(activeVaultIdForP2p);
-  }, [activeVaultIdForP2p]);
+    void lanSyncStart(activeVaultIdForP2p, activeVaultRootForP2p).catch(() => {});
+  }, [activeVaultIdForP2p, activeVaultRootForP2p]);
 
   const autoSaveMsRef = React.useRef(effectiveSettings.autoSaveMs);
 
@@ -1557,6 +1634,9 @@ export function VaultWorkspace({
           pendingWriteRef.current = null;
         }
         await deleteVaultNote(targetPath);
+        if (isLanSyncNativeAvailable()) {
+          void lanSyncNow().catch(() => {});
+        }
         setDeleteTarget(null);
         await syncLocalSnapshot();
         setWorkspaceError(null);
@@ -3041,6 +3121,7 @@ export function VaultWorkspace({
           open={p2pDialogOpen}
           onOpenChange={setP2pDialogOpen}
           vaultId={activeVaultIdForP2p}
+          vaultRoot={activeVaultRootForP2p}
         />
       )}
 
