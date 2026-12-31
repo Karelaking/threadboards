@@ -612,7 +612,7 @@ function BlockEditorSession({
     pageStyle.pageWidth ?? (settings.editorWidth === "readable" ? "readable" : "wide");
   const effectiveFont: PageFontPreference = pageStyle.pageFont ?? settings.fontStyle;
   const effectiveFontSize = pageStyle.smallText ? "sm" : settings.fontSize;
-  const containerWidthClass = effectiveWidth === "wide" ? "max-w-full" : "max-w-[720px]";
+  const containerWidthClass = effectiveWidth === "wide" ? "max-w-full" : "max-w-[820px]";
   const isPageLocked = pageStyle.locked;
 
   const autoOpenMoveToDoneRef = React.useRef(false);
@@ -2027,9 +2027,9 @@ function BlockEditorSession({
 
             <div
               className={cn(
-                "group/page-top mx-auto flex w-full flex-1 flex-col px-2 pb-10 sm:px-4",
+                "group/page-top mx-auto flex w-full flex-1 flex-col px-1.5 pb-10 sm:px-2.5",
                 containerWidthClass,
-                coverDisplay && viewMode !== "source" ? "pt-0" : "pt-10 sm:pt-14",
+                coverDisplay && viewMode !== "source" ? "pt-0" : "pt-8 sm:pt-12",
               )}
             >
               {viewMode !== "source" && (
@@ -2039,7 +2039,7 @@ function BlockEditorSession({
                     (pageStyle.icon || coverDisplay) && "modus-page-decorated",
                   )}
                 >
-                  <div className="flex items-end justify-between gap-2 px-3 sm:px-4">
+                  <div className="flex items-end justify-between gap-2 px-2 sm:px-3">
                     <div
                       className={cn("min-w-0", coverDisplay && pageStyle.icon ? "-mt-10" : "pt-3")}
                     >
@@ -2186,7 +2186,12 @@ function BlockEditorSession({
                 {/* BlockNote Notion-Style Visual Editor */}
                 {viewMode !== "source" && (
                   <div className="min-w-0">
-                    <div className="px-3 pt-3 pb-1 sm:px-4">
+                    <div
+                      className={cn(
+                        "px-2 pt-3 pb-1 sm:px-3",
+                        settings.showLineNumbers && "pl-11 sm:pl-11",
+                      )}
+                    >
                       <textarea
                         ref={titleInputRef}
                         rows={1}
@@ -2242,35 +2247,39 @@ function BlockEditorSession({
 
                 {/* Live Markdown Source Editor (Split or Raw `.md` mode) */}
                 {viewMode !== "blocks" && (
-                  <div className="flex flex-col gap-2 border-t border-border/70 bg-surface/35 px-3 py-3 sm:px-4">
+                  <div className="flex flex-col gap-2 border-t border-border/70 bg-surface/35 px-2 py-3 sm:px-3">
                     <div className="flex items-center justify-between text-xs text-muted-foreground">
                       <span className="font-medium text-foreground">Markdown source</span>
-                      <span>Synced with blocks</span>
+                      <span className="font-mono text-[11px] tabular-nums">
+                        {rawSource.split("\n").length} lines · Synced with blocks
+                      </span>
                     </div>
                     {settings.showLineNumbers ? (
-                      <div className="flex min-h-104 w-full overflow-hidden rounded-lg border border-border bg-background focus-within:ring-2 focus-within:ring-brand-purple">
+                      <div className="flex h-[min(70vh,42rem)] w-full overflow-hidden rounded-lg border border-border bg-background focus-within:ring-2 focus-within:ring-brand-purple">
                         <div
                           ref={sourceGutterRef}
                           aria-hidden="true"
-                          className="shrink-0 overflow-hidden border-r border-border/70 bg-surface/50 px-2.5 py-3 text-right font-mono text-[13px] leading-relaxed text-muted-foreground/55 tabular-nums select-none"
+                          className="shrink-0 overflow-hidden border-r border-border/70 bg-surface/55 py-3 pr-2.5 pl-2 text-right font-mono text-[13px] leading-[1.6] text-muted-foreground/55 tabular-nums select-none pb-6"
                         >
-                          {rawSource.split("\n").map((_, idx) => (
-                            <div key={idx}>{idx + 1}</div>
+                          {Array.from({ length: rawSource.split("\n").length }, (_, idx) => (
+                            <div key={idx} className="h-[1.6em]">
+                              {idx + 1}
+                            </div>
                           ))}
                         </div>
                         <textarea
                           value={rawSource}
                           readOnly={isPageLocked}
                           aria-label="Raw Markdown source editor"
+                          wrap="off"
                           onChange={(e) => handleRawMarkdownChange(e.target.value)}
                           onScroll={(e) => {
                             if (sourceGutterRef.current) {
                               sourceGutterRef.current.scrollTop = e.currentTarget.scrollTop;
                             }
                           }}
-                          rows={22}
                           spellCheck={false}
-                          className="min-h-104 w-full flex-1 resize-y bg-transparent p-3 font-mono text-[13px] leading-relaxed text-foreground outline-none"
+                          className="h-full w-full flex-1 resize-none overflow-auto bg-transparent px-3 py-3 pb-6 font-mono text-[13px] leading-[1.6] whitespace-pre text-foreground outline-none"
                         />
                       </div>
                     ) : (
@@ -2281,7 +2290,7 @@ function BlockEditorSession({
                         onChange={(e) => handleRawMarkdownChange(e.target.value)}
                         rows={22}
                         spellCheck={false}
-                        className="min-h-104 w-full resize-y rounded-lg border border-border bg-background p-3 font-mono text-[13px] leading-relaxed text-foreground outline-none focus-visible:ring-2 focus-visible:ring-brand-purple"
+                        className="min-h-104 w-full resize-y rounded-lg border border-border bg-background p-3 font-mono text-[13px] leading-[1.6] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-brand-purple"
                       />
                     )}
                   </div>

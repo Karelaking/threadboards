@@ -571,9 +571,9 @@
 
 .modus-blocknote .bn-editor {
   background-color: transparent;
-  padding-inline: 0.75rem;
+  padding-inline: 0.5rem;
   @media (width >= 40rem) {
-    padding-inline: 1rem;
+    padding-inline: 0.75rem;
   }
 }
 
@@ -594,31 +594,58 @@
   font-size: 1.075rem;
 }
 
-/* Optional subtle line/block number gutter in visual editor (zero ProseMirror mutation) */
+/* Optional consistent line-number gutter in visual editor (top-level blocks only, zero ProseMirror mutation) */
 .modus-blocknote.modus-show-line-numbers .bn-editor {
-  counter-reset: modus-block-line;
   padding-inline-start: 2.75rem;
 }
 
-.modus-blocknote.modus-show-line-numbers .bn-block-outer {
+.modus-blocknote.modus-show-line-numbers .bn-editor > .bn-block-group {
+  counter-reset: modus-block-line;
+}
+
+.modus-blocknote.modus-show-line-numbers .bn-editor > .bn-block-group > .bn-block-outer {
   position: relative;
   counter-increment: modus-block-line;
 }
 
-.modus-blocknote.modus-show-line-numbers .bn-block-outer::before {
+.modus-blocknote.modus-show-line-numbers .bn-editor > .bn-block-group > .bn-block-outer::before {
   content: counter(modus-block-line);
   position: absolute;
-  top: 0.3em;
-  left: -2.25rem;
-  width: 1.75rem;
-  text-align: right;
+  top: 0.25rem;
+  left: -2.5rem;
+  width: 1.85rem;
+  height: 1.5em;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   font-family: var(--font-mono);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  line-height: 1.6;
-  color: color-mix(in oklab, var(--muted-foreground) 52%, transparent);
+  line-height: 1.5;
+  color: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
   pointer-events: none;
   user-select: none;
+}
+
+.modus-blocknote.modus-show-line-numbers
+  .bn-editor
+  > .bn-block-group
+  > .bn-block-outer:has(> .bn-block > [data-content-type="heading"])::before {
+  top: 1.35rem;
+}
+
+.modus-blocknote.modus-show-line-numbers
+  .bn-editor
+  > .bn-block-group
+  > .bn-block-outer:has(> .bn-block > [data-content-type="heading"][data-level="2"])::before {
+  top: 1.25rem;
+}
+
+.modus-blocknote.modus-show-line-numbers
+  .bn-editor
+  > .bn-block-group
+  > .bn-block-outer:has(> .bn-block > [data-content-type="heading"][data-level="3"])::before {
+  top: 1.15rem;
 }
 
 .modus-blocknote [data-content-type="heading"] {
