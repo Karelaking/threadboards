@@ -2307,7 +2307,7 @@ function BlockEditorSession({
           </div>
 
           {/* Minimal floating right-edge block tracker rail */}
-          {viewMode !== "source" && !commentsOpen && (
+          {settings.showOutline && viewMode !== "source" && !commentsOpen && (
             <BlockTrackerRail
               scrollContainerRef={scrollContainerRef}
               editorRootRef={editorColumnRef}

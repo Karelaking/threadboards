@@ -156,6 +156,7 @@ const SANDBOX_SETTINGS: VaultEditorSettings = {
   editorWidth: "wide",
   showWordCount: true,
   showOutline: false,
+  showLineNumbers: false,
   autoSaveMs: 1200,
 };
 
