@@ -594,6 +594,44 @@
   font-size: 1.075rem;
 }
 
+/* Override BlockNote's built-in Inter font tokens so vault & per-page font switches work immediately */
+.modus-blocknote.font-sans {
+  --bn-font-family-default: var(--font-sans);
+  --bn-root-font-family: var(--font-sans);
+  --bn-editor-font-family: var(--font-sans);
+}
+
+.modus-blocknote.font-serif {
+  --bn-font-family-default: var(--font-serif);
+  --bn-root-font-family: var(--font-serif);
+  --bn-editor-font-family: var(--font-serif);
+}
+
+.modus-blocknote.font-mono {
+  --bn-font-family-default: var(--font-mono);
+  --bn-root-font-family: var(--font-mono);
+  --bn-editor-font-family: var(--font-mono);
+}
+
+.modus-blocknote .bn-editor,
+.modus-blocknote .bn-default-styles {
+  font-family: var(--bn-editor-font-family);
+}
+
+.modus-blocknote.font-serif [data-content-type="heading"] {
+  font-family: var(--font-serif);
+  letter-spacing: -0.015em;
+}
+
+.modus-blocknote.font-mono [data-content-type="heading"] {
+  font-family: var(--font-mono);
+  letter-spacing: -0.02em;
+}
+
+.modus-blocknote .bn-inline-content code {
+  font-family: var(--font-mono);
+}
+
 /* Optional consistent line-number gutter in visual editor (top-level blocks only, zero ProseMirror mutation) */
 .modus-blocknote.modus-show-line-numbers .bn-editor {
   padding-inline-start: 2.75rem;
