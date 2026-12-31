@@ -584,6 +584,25 @@ export function VaultSettingsView({
               />
 
               <SettingRow
+                htmlFor="settings-auto-pair-brackets"
+                label="Auto-pair brackets & quotes"
+                description="Automatically closes (), [], {}, &quot;&quot;, &apos;&apos;, and backticks, wraps selections, and skips over closing characters."
+                control={
+                  <Switch
+                    id="settings-auto-pair-brackets"
+                    checked={effective.autoPairBrackets}
+                    onCheckedChange={(checked) =>
+                      void applyOverride(
+                        "autoPairBrackets",
+                        checked,
+                        checked ? "Auto-pairing enabled." : "Auto-pairing disabled.",
+                      )
+                    }
+                  />
+                }
+              />
+
+              <SettingRow
                 htmlFor="settings-show-outline"
                 label="Outline panel"
                 description="Show headings navigation and the right-edge block tracker rail."

@@ -36,6 +36,7 @@ import {
   sanitizeHttpUrl,
   serializeBookmarkJson,
 } from "@/lib/modus-bookmark";
+import { computeAutoPairAction } from "@/lib/auto-pair";
 import { buildCitationHref, parseCitationHref } from "@/lib/modus-citation";
 import { buildCommentHref, createCommentThreadId, parseCommentHref } from "@/lib/modus-comments";
 import { formatObsidianDate } from "@/lib/modus-date-formats";
@@ -203,6 +204,7 @@ const DEFAULT_INLINE_SETTINGS: VaultEditorSettings = {
   showWordCount: true,
   showOutline: true,
   showLineNumbers: false,
+  autoPairBrackets: true,
   autoSaveMs: 1200,
 };
 
@@ -2906,11 +2908,127 @@ export const BlockNoteSurface = React.memo(function BlockNoteSurface({
     fontSize === "sm" ? "modus-bn-sm" : fontSize === "lg" ? "modus-bn-lg" : "modus-bn-md";
   const lineNumbersClass = settings?.showLineNumbers ? "modus-show-line-numbers" : "";
 
+  const handleAutoPairKeyDown = React.useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      markUserInteracted();
+      if (!editable || parseWarning || !(settings?.autoPairBrackets ?? true)) return;
+      // Ignore keys inside embedded inputs/textareas (tables, bookmarks, dialogs, etc.).
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable === false)
+      ) {
+        return;
+      }
+      // Keep the `[[` suggestion menu working seamlessly when open.
+      if (e.key === "[" && containerRef.current?.closest("body")?.querySelector(".bn-suggestion-menu")) {
+        return;
+      }
+      const pmView = (
+        editor as unknown as {
+          prosemirrorView?: {
+            state: {
+              doc: {
+                textBetween: (from: number, to: number, leaf?: string) => string;
+                content: { size: number };
+              };
+              selection: {
+                from: number;
+                to: number;
+                empty: boolean;
+                constructor: { create: (doc: unknown, from: number, to?: number) => unknown };
+              };
+              tr: {
+                insertText: (text: string, from: number, to: number) => unknown;
+                delete: (from: number, to: number) => unknown;
+                setSelection: (sel: unknown) => unknown;
+                doc: unknown;
+              };
+            };
+            dispatch: (tr: unknown) => void;
+          };
+        }
+      ).prosemirrorView;
+      if (!pmView) return;
+
+      const { state } = pmView;
+      const { from, to } = state.selection;
+      const maxSize = state.doc.content.size;
+      const safeText = (a: number, b: number, leaf = "") => {
+        if (a < 0 || b > maxSize || a >= b) return "";
+        try {
+          return state.doc.textBetween(a, b, leaf);
+        } catch {
+          return "";
+        }
+      };
+      const prevChar = safeText(from - 1, from);
+      const prevPrevChar = safeText(from - 2, from - 1);
+      const nextChar = safeText(to, to + 1);
+      const selectedText = from < to ? safeText(from, to, "\n") : "";
+
+      const action = computeAutoPairAction({
+        key: e.key,
+        prevChar,
+        prevPrevChar,
+        nextChar,
+        selectedText,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        isComposing: e.nativeEvent.isComposing,
+      });
+      if (!action) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (action.kind === "skip") {
+        const tr = state.tr;
+        tr.setSelection(state.selection.constructor.create(state.doc, from + 1, from + 1));
+        pmView.dispatch(tr);
+        return;
+      }
+
+      if (action.kind === "delete-pair") {
+        const tr = state.tr;
+        tr.delete(from - 1, from + 1);
+        pmView.dispatch(tr);
+        return;
+      }
+
+      if (action.kind === "insert-pair") {
+        const tr = state.tr;
+        tr.insertText(action.text, from, to);
+        const pos = from + action.cursorOffset;
+        tr.setSelection(state.selection.constructor.create(tr.doc, pos, pos));
+        pmView.dispatch(tr);
+        return;
+      }
+
+      if (action.kind === "wrap") {
+        const tr = state.tr;
+        tr.insertText(action.text, from, to);
+        tr.setSelection(
+          state.selection.constructor.create(
+            tr.doc,
+            from + action.selectStartOffset,
+            from + action.selectEndOffset,
+          ),
+        );
+        pmView.dispatch(tr);
+      }
+    },
+    [editable, editor, markUserInteracted, parseWarning, settings?.autoPairBrackets],
+  );
+
   return (
     <InlineDbHostContext.Provider value={hostCtxValue}>
       <div
         ref={containerRef}
-        onKeyDownCapture={markUserInteracted}
+        onKeyDownCapture={handleAutoPairKeyDown}
         onPasteCapture={markUserInteracted}
         onInputCapture={markUserInteracted}
         onDropCapture={markUserInteracted}

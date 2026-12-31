@@ -75,6 +75,7 @@ export interface VaultEditorSettings {
   showWordCount: boolean;
   showOutline: boolean;
   showLineNumbers: boolean;
+  autoPairBrackets: boolean;
   autoSaveMs: number;
 }
 
@@ -203,6 +204,9 @@ function sanitizeEditorSettingsPatch(raw: unknown): Partial<VaultEditorSettings>
   }
   if (typeof obj.showLineNumbers === "boolean") {
     clean.showLineNumbers = obj.showLineNumbers;
+  }
+  if (typeof obj.autoPairBrackets === "boolean") {
+    clean.autoPairBrackets = obj.autoPairBrackets;
   }
   if (typeof obj.autoSaveMs === "number" && Number.isFinite(obj.autoSaveMs)) {
     clean.autoSaveMs = Math.min(60_000, Math.max(200, Math.round(obj.autoSaveMs)));
@@ -348,6 +352,7 @@ export const DEFAULT_VAULT_SETTINGS: VaultEditorSettings = {
   showWordCount: true,
   showOutline: true,
   showLineNumbers: false,
+  autoPairBrackets: true,
   autoSaveMs: 600,
 };
 

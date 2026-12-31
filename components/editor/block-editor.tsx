@@ -83,6 +83,7 @@ import {
   updateCommentMessage,
 } from "@/lib/modus-comments";
 import { getOutgoingLinksForFile } from "@/lib/modus-graph";
+import { computeAutoPairAction } from "@/lib/auto-pair";
 import { extractDocumentStats, parseMarkdownToDocument } from "@/lib/markdown-blocks";
 import { stripVaultExtension } from "@/lib/modus-canvas";
 import { DB_VIEW_LABELS, type DbViewType } from "@/lib/modus-db";
@@ -447,6 +448,56 @@ function BlockEditorSession({
     }
     return merged;
   }, [allFiles, file, fileByPath, nativeLinks, rawSource]);
+
+  const handleSourceKeyDown = React.useCallback(
+    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      if (isPageLocked || !settings.autoPairBrackets) return;
+      const el = e.currentTarget;
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      const value = el.value;
+      const action = computeAutoPairAction({
+        key: e.key,
+        prevChar: start > 0 ? value[start - 1] : "",
+        prevPrevChar: start > 1 ? value[start - 2] : "",
+        nextChar: end < value.length ? value[end] : "",
+        selectedText: value.slice(start, end),
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        isComposing: e.nativeEvent.isComposing,
+      });
+      if (!action) return;
+
+      e.preventDefault();
+      if (action.kind === "skip") {
+        el.setSelectionRange(start + 1, start + 1);
+        return;
+      }
+
+      let nextValue = value;
+      let nextStart = start;
+      let nextEnd = end;
+      if (action.kind === "delete-pair") {
+        nextValue = value.slice(0, start - 1) + value.slice(start + 1);
+        nextStart = start - 1;
+        nextEnd = start - 1;
+      } else if (action.kind === "insert-pair") {
+        nextValue = value.slice(0, start) + action.text + value.slice(end);
+        nextStart = start + action.cursorOffset;
+        nextEnd = nextStart;
+      } else if (action.kind === "wrap") {
+        nextValue = value.slice(0, start) + action.text + value.slice(end);
+        nextStart = start + action.selectStartOffset;
+        nextEnd = start + action.selectEndOffset;
+      }
+      handleRawMarkdownChange(nextValue);
+      window.requestAnimationFrame(() => {
+        el.setSelectionRange(nextStart, nextEnd);
+      });
+    },
+    [handleRawMarkdownChange, isPageLocked, settings.autoPairBrackets],
+  );
 
   const handleConfirmMultiLinks = React.useCallback(
     (selectedFiles: VaultFileRecord[]) => {
@@ -2280,6 +2331,7 @@ function BlockEditorSession({
                           aria-label="Raw Markdown source editor"
                           wrap="off"
                           onChange={(e) => handleRawMarkdownChange(e.target.value)}
+                          onKeyDown={handleSourceKeyDown}
                           onScroll={(e) => {
                             if (sourceGutterRef.current) {
                               sourceGutterRef.current.scrollTop = e.currentTarget.scrollTop;
@@ -2295,6 +2347,7 @@ function BlockEditorSession({
                         readOnly={isPageLocked}
                         aria-label="Raw Markdown source editor"
                         onChange={(e) => handleRawMarkdownChange(e.target.value)}
+                        onKeyDown={handleSourceKeyDown}
                         rows={22}
                         spellCheck={false}
                         className="min-h-104 w-full resize-y rounded-lg border border-border bg-background p-3 font-mono text-[13px] leading-[1.6] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-brand-purple"
