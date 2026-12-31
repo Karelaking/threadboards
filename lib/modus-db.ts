@@ -3133,6 +3133,29 @@ export function parseCsvLines(csvText: string): string[][] {
   return result.data.filter((row) => row.some((c) => c.trim() !== ""));
 }
 
+/**
+ * Offloads large CSV parsing to Rust (`db_parse_csv_native`) on desktop builds while
+ * falling back seamlessly to `Papa.parse` on web or small inputs.
+ */
+export async function parseCsvLinesAsync(csvText: string): Promise<string[][]> {
+  const cleaned = csvText.replace(/^\uFEFF/, "");
+  if (cleaned.length > 4_096) {
+    try {
+      const { dbParseCsvNative, isDbEngineNativeAvailable } = await import(
+        "@/lib/modus-db-native"
+      );
+      if (isDbEngineNativeAvailable()) {
+        const res = await dbParseCsvNative(cleaned);
+        const combined = res.headers.length > 0 ? [res.headers, ...res.rows] : res.rows;
+        return combined.filter((row) => row.some((c) => c.trim() !== ""));
+      }
+    } catch {
+      // Fallback transparently to JS parser below.
+    }
+  }
+  return parseCsvLines(cleaned);
+}
+
 export function importCsvIntoDatabase(doc: ModusDatabaseDoc, csvText: string): ModusDatabaseDoc {
   const parsed = parseCsvLines(csvText);
   if (parsed.length < 2) return doc;

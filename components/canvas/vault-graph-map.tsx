@@ -39,8 +39,12 @@ import {
 import { buildVaultGraph, type VaultGraphLink, type VaultGraphNode } from "@/lib/modus-graph";
 import { getAbsoluteVaultPath, type VaultFileRecord } from "@/lib/modus-vault";
 import {
+  graphLayoutBarnesHut,
+  isComputeNativeAvailable,
+} from "@/lib/modus-compute-native";
+import {
   isVaultIndexNativeAvailable,
-  vaultIndexGraph,
+  vaultIndexGraphBinary,
   type VaultGraphSnapshot,
 } from "@/lib/vault-index-native";
 import { cn } from "cn";
@@ -236,13 +240,17 @@ export function VaultGraphMap({
   }, []);
 
   const [nativeGraph, setNativeGraph] = React.useState<VaultGraphSnapshot | null>(null);
+  const [nativePositions, setNativePositions] = React.useState<Map<
+    string,
+    { x: number; y: number }
+  > | null>(null);
 
   React.useEffect(() => {
     if (!isVaultIndexNativeAvailable()) return;
     const absPath = getAbsoluteVaultPath();
     if (!absPath) return;
     let cancelled = false;
-    void vaultIndexGraph(absPath)
+    void vaultIndexGraphBinary(absPath)
       .then((snapshot) => {
         if (!cancelled && snapshot.nodes.length > 0) {
           setNativeGraph(snapshot);
@@ -288,6 +296,37 @@ export function VaultGraphMap({
       links: mergedLinks,
     };
   }, [files, nativeGraph]);
+
+  // Pre-settle larger vaults in Rust using Barnes-Hut so ForceGraph2D opens smoothly
+  React.useEffect(() => {
+    if (!isComputeNativeAvailable() || rawGraph.nodes.length < 25) return;
+    let cancelled = false;
+    void graphLayoutBarnesHut({
+      nodes: rawGraph.nodes.map((node) => ({
+        id: node.id,
+        mass: Math.max(1, node.degree * 0.4 + 1),
+      })),
+      links: rawGraph.links.map((link) => ({
+        source: link.source,
+        target: link.target,
+      })),
+      iterations: 60,
+    })
+      .then((result) => {
+        if (cancelled || !result?.positions?.length) return;
+        const map = new Map<string, { x: number; y: number }>();
+        for (const pos of result.positions) {
+          map.set(pos.id, { x: pos.x, y: pos.y });
+        }
+        setNativePositions(map);
+      })
+      .catch(() => {
+        // Fallback silently to ForceGraph2D's JS simulation.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rawGraph.nodes, rawGraph.links]);
 
   const maxDegree = React.useMemo(() => {
     let max = 1;
@@ -344,7 +383,10 @@ export function VaultGraphMap({
     );
     return {
       nodes: visibleNodes.map((n, index) => {
-        if (shuffleSeed === 0) return { ...n };
+        if (shuffleSeed === 0) {
+          const seeded = rawGraph.nodes.length >= 25 ? nativePositions?.get(n.id) : undefined;
+          return seeded ? { ...n, x: seeded.x, y: seeded.y } : { ...n };
+        }
         // Pure golden-angle orbital scatter so each shuffle blooms cleanly without mutating nodes or calling Math.random() in render
         const angle = (index * 2.3999632 + shuffleSeed * 1.6180339) % (Math.PI * 2);
         const dist = 50 + ((index * 37 + shuffleSeed * 73) % 130);
@@ -358,7 +400,7 @@ export function VaultGraphMap({
       }),
       links: visibleLinks.map((l) => ({ ...l })),
     };
-  }, [rawGraph, searchQuery, kindFilter, shuffleSeed]);
+  }, [rawGraph, searchQuery, kindFilter, shuffleSeed, nativePositions]);
 
   const nodeById = React.useMemo(() => {
     const map = new Map<string, VaultGraphNode>();

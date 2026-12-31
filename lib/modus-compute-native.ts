@@ -100,3 +100,33 @@ export async function assetStoreDedupNative(
     extension,
   });
 }
+
+/**
+ * Uses Rust `canvas_extract_summary` when running on desktop and returns `null`
+ * otherwise so callers fall back cleanly to lightweight JS parsing.
+ */
+export async function tryExtractCanvasSummaryNative(
+  raw: string,
+): Promise<NativeCanvasSummary | null> {
+  if (!isComputeNativeAvailable()) return null;
+  try {
+    return await canvasExtractSummary(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Uses Rust `markdown_analyze_native` when running on desktop and returns `null`
+ * otherwise so callers fall back cleanly to JS analysis.
+ */
+export async function tryAnalyzeMarkdownNative(
+  raw: string,
+): Promise<NativeMarkdownAnalysis | null> {
+  if (!isComputeNativeAvailable()) return null;
+  try {
+    return await markdownAnalyzeNative(raw);
+  } catch {
+    return null;
+  }
+}

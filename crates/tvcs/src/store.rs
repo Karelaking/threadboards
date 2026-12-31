@@ -674,8 +674,10 @@ impl TvcsStore {
         }
 
         let mut dirs_sorted: Vec<String> = all_dirs.into_iter().collect();
-        // Process deepest directories first so every child tree hash is ready for its parent.
-        dirs_sorted.sort_by(|a, b| b.matches('/').count().cmp(&a.matches('/').count()).then(a.cmp(b)));
+        // Process deepest directories first (root "" has depth 0, top-level dirs have depth 1)
+        // so every child tree hash is ready before its parent is built.
+        let dir_depth = |d: &str| if d.is_empty() { 0 } else { d.matches('/').count() + 1 };
+        dirs_sorted.sort_by(|a, b| dir_depth(b).cmp(&dir_depth(a)).then(a.cmp(b)));
 
         let mut dir_hashes: HashMap<String, (String, u64)> = HashMap::new();
         for dir in dirs_sorted {
@@ -794,7 +796,7 @@ impl TvcsStore {
                     out,
                 )?;
             } else if file_type.is_file() {
-                let meta = entry.metadata()?;
+                let meta = fs::metadata(entry.path())?;
                 let size = meta.len();
                 let mtime_ms = system_time_ms(meta.modified().ok());
                 let cached_hash = prev_cache

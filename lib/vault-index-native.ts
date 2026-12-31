@@ -101,6 +101,21 @@ export async function vaultIndexGraph(root: string): Promise<VaultGraphSnapshot>
   return invoke<VaultGraphSnapshot>("vault_index_graph", { root });
 }
 
+/**
+ * Fetches the graph snapshot as raw UTF-8 bytes via Tauri binary IPC to avoid
+ * double serde JSON serialization across the WebView bridge on large vaults.
+ */
+export async function vaultIndexGraphBinary(root: string): Promise<VaultGraphSnapshot> {
+  try {
+    const raw = await invoke<ArrayBuffer | Uint8Array>("vault_index_graph_binary", { root });
+    const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+    const decoded = new TextDecoder().decode(bytes);
+    return JSON.parse(decoded) as VaultGraphSnapshot;
+  } catch {
+    return vaultIndexGraph(root);
+  }
+}
+
 export async function vaultIndexTags(root: string): Promise<TagCount[]> {
   return invoke<TagCount[]>("vault_index_tags", { root });
 }

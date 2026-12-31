@@ -731,15 +731,25 @@ export function VaultWorkspace({
         // Silent background check: never interrupt users when offline or unsigned in dev.
       }
     };
+    let idleHandle: number | null = null;
     const startupTimer = window.setTimeout(() => {
-      void runSilentCheck();
-    }, 4_000);
+      if (typeof window.requestIdleCallback === "function") {
+        idleHandle = window.requestIdleCallback(() => {
+          void runSilentCheck();
+        }, { timeout: 4_000 });
+      } else {
+        void runSilentCheck();
+      }
+    }, 5_000);
     const intervalId = window.setInterval(() => {
       void runSilentCheck();
     }, 6 * 60 * 60 * 1000);
     return () => {
       cancelled = true;
       window.clearTimeout(startupTimer);
+      if (idleHandle !== null && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleHandle);
+      }
       window.clearInterval(intervalId);
     };
   }, [globalConfig.autoCheckUpdates]);

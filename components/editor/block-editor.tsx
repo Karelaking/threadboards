@@ -100,6 +100,7 @@ import {
   splitMarkdownFrontmatter,
   updatePageStyle,
 } from "@/lib/modus-page-style";
+import { resolveBannerAssetUrl } from "@/lib/local-asset-url";
 import { isModusAssetUrl } from "@/lib/modus-media";
 import {
   getAbsoluteVaultPath,
@@ -802,7 +803,7 @@ function BlockEditorSession({
     void Promise.resolve(
       isModusAssetUrl(coverDisplay.source)
         ? resolveVaultAssetUrl(coverDisplay.source)
-        : coverDisplay.source,
+        : resolveBannerAssetUrl(coverDisplay.source),
     ).then((url) => {
       if (active) setResolvedCoverAsset({ source: coverDisplay.source, url });
     });
@@ -816,7 +817,7 @@ function BlockEditorSession({
         ? resolvedCoverAsset?.source === coverDisplay.source
           ? resolvedCoverAsset.url
           : null
-        : coverDisplay.source
+        : resolveBannerAssetUrl(coverDisplay.source)
       : null;
 
   /** Updates frontmatter-driven page appearance without reloading the BlockNote document. */

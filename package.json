@@ -1,6 +1,6 @@
 {
   "name": "threadboard",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -28,6 +28,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@excalidraw/excalidraw": "^0.18.1",
     "@fullcalendar/react": "^7.1.5",
+    "@neondatabase/serverless": "^1.2.2",
     "@pikaicons/core-free": "^0.2.0",
     "@pikaicons/react": "^0.1.0",
     "@shadcn/react": "^0.3.1",

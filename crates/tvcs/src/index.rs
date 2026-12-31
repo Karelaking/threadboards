@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rayon::prelude::*;
@@ -189,6 +190,60 @@ pub struct IndexStats {
     pub total_index_bytes: u64,
 }
 
+#[derive(Clone)]
+struct CachedJson<T> {
+    len: u64,
+    mtime: Option<SystemTime>,
+    value: T,
+}
+
+#[derive(Default)]
+struct IndexMemoryCache {
+    manifest: Option<CachedJson<ManifestIndex>>,
+    search: Option<CachedJson<SearchIndex>>,
+    links: Option<CachedJson<LinksIndex>>,
+    tags: Option<CachedJson<TagsIndex>>,
+}
+
+fn file_stamp(path: &Path) -> Option<(u64, Option<SystemTime>)> {
+    let meta = fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()))
+}
+
+fn load_cached<T: Clone + Default + for<'de> Deserialize<'de>>(
+    path: &Path,
+    slot: &mut Option<CachedJson<T>>,
+) -> T {
+    if let Some((len, mtime)) = file_stamp(path) {
+        if let Some(cached) = slot.as_ref() {
+            if cached.len == len && cached.mtime == mtime {
+                return cached.value.clone();
+            }
+        }
+        let value: T = read_json(path).unwrap_or_default();
+        *slot = Some(CachedJson {
+            len,
+            mtime,
+            value: value.clone(),
+        });
+        return value;
+    }
+    *slot = None;
+    T::default()
+}
+
+fn store_cached<T: Clone>(path: &Path, slot: &mut Option<CachedJson<T>>, value: &T) {
+    if let Some((len, mtime)) = file_stamp(path) {
+        *slot = Some(CachedJson {
+            len,
+            mtime,
+            value: value.clone(),
+        });
+    } else {
+        *slot = None;
+    }
+}
+
 /// Manages dedicated, rebuildable metadata/search/link/tag index files under `.threadboard/index/`.
 pub struct VaultIndex {
     root: PathBuf,
@@ -197,6 +252,7 @@ pub struct VaultIndex {
     search_path: PathBuf,
     links_path: PathBuf,
     tags_path: PathBuf,
+    cache: Mutex<IndexMemoryCache>,
 }
 
 impl VaultIndex {
@@ -216,6 +272,7 @@ impl VaultIndex {
             tags_path: index_dir.join(TAGS_FILE),
             root,
             index_dir,
+            cache: Mutex::new(IndexMemoryCache::default()),
         })
     }
 
@@ -596,18 +653,30 @@ impl VaultIndex {
     }
 
     fn load_manifest(&self) -> ManifestIndex {
+        if let Ok(mut guard) = self.cache.lock() {
+            return load_cached(&self.manifest_path, &mut guard.manifest);
+        }
         read_json(&self.manifest_path).unwrap_or_default()
     }
 
     fn load_search(&self) -> SearchIndex {
+        if let Ok(mut guard) = self.cache.lock() {
+            return load_cached(&self.search_path, &mut guard.search);
+        }
         read_json(&self.search_path).unwrap_or_default()
     }
 
     fn load_links(&self) -> LinksIndex {
+        if let Ok(mut guard) = self.cache.lock() {
+            return load_cached(&self.links_path, &mut guard.links);
+        }
         read_json(&self.links_path).unwrap_or_default()
     }
 
     fn load_tags(&self) -> TagsIndex {
+        if let Ok(mut guard) = self.cache.lock() {
+            return load_cached(&self.tags_path, &mut guard.tags);
+        }
         read_json(&self.tags_path).unwrap_or_default()
     }
 
@@ -622,6 +691,12 @@ impl VaultIndex {
         write_json_atomic(&self.search_path, search)?;
         write_json_atomic(&self.links_path, links)?;
         write_json_atomic(&self.tags_path, tags)?;
+        if let Ok(mut guard) = self.cache.lock() {
+            store_cached(&self.manifest_path, &mut guard.manifest, manifest);
+            store_cached(&self.search_path, &mut guard.search, search);
+            store_cached(&self.links_path, &mut guard.links, links);
+            store_cached(&self.tags_path, &mut guard.tags, tags);
+        }
         Ok(())
     }
 }
@@ -758,8 +833,13 @@ fn rebuild_backlinks(
     for (path, meta) in &manifest.files {
         let lower_path = path.to_lowercase();
         let no_ext = strip_vault_ext(&lower_path).to_string();
-        by_stem.insert(lower_path, path.clone());
+        by_stem.insert(lower_path.clone(), path.clone());
         by_stem.insert(no_ext, path.clone());
+        if let Some(base) = lower_path.rsplit('/').next() {
+            let base_no_ext = strip_vault_ext(base).to_string();
+            by_stem.entry(base.to_string()).or_insert_with(|| path.clone());
+            by_stem.entry(base_no_ext).or_insert_with(|| path.clone());
+        }
         by_stem.entry(meta.title.to_lowercase()).or_insert_with(|| path.clone());
     }
 

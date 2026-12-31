@@ -2,7 +2,9 @@ mod tvcs_commands;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default().manage(tvcs_commands::WatcherState::default());
+    let builder = tauri::Builder::default()
+        .manage(tvcs_commands::WatcherState::default())
+        .manage(tvcs_commands::IndexCacheState::default());
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let builder = builder
@@ -31,6 +33,7 @@ pub fn run() {
             tvcs_commands::vault_index_search,
             tvcs_commands::vault_index_links,
             tvcs_commands::vault_index_graph,
+            tvcs_commands::vault_index_graph_binary,
             tvcs_commands::vault_index_tags,
             tvcs_commands::vault_index_stats,
             tvcs_commands::vault_read_file_native,

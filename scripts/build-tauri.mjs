@@ -214,6 +214,15 @@ export default function AppEntryPage() {
   });
 
   if (result.status === 0) {
+    // Strip full-resolution gallery banners (~73 MB) from the exported Tauri bundle while
+    // keeping `out/banner-thumbs/` (~2.5 MB) locally so the cover picker works offline and
+    // installers stay lightweight. Full-res banners stream on demand via `resolveBannerAssetUrl`.
+    const outBannersDir = path.join(ROOT, "out", "banners");
+    if (fs.existsSync(outBannersDir) && process.env.TAURI_BUNDLE_FULL_BANNERS !== "1") {
+      fs.rmSync(outBannersDir, { recursive: true, force: true });
+      console.log("[build-tauri] Omitted full-res out/banners/ (kept out/banner-thumbs/).");
+    }
+
     // Next.js 16.5 static export writes `__next.<seg>/__PAGE__.txt` while its client router
     // requests `__next.<seg>.__PAGE__.txt`. In Tauri, missing files fall back to index.html (200),
     // which breaks client-side RSC navigation unless the dotted sibling files exist.

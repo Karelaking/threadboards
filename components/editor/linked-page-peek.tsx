@@ -23,6 +23,7 @@ import {
 import { PageIconView } from "@/components/editor/page-customization";
 import { isCanvasFilePath } from "@/lib/modus-canvas";
 import { isDatabaseFilePath } from "@/lib/modus-db";
+import { resolveBannerAssetUrl } from "@/lib/local-asset-url";
 import {
   getCoverDisplay,
   parsePageStyle,
@@ -200,7 +201,7 @@ export function LinkedPagePeekContent({
         >
           {coverDisplay.kind === "image" && (
             <img
-              src={coverDisplay.source}
+              src={resolveBannerAssetUrl(coverDisplay.source, true)}
               alt=""
               className="h-full w-full object-cover"
               loading="lazy"

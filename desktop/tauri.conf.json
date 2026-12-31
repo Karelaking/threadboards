@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Threadboard",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "identifier": "app.threadboard.notes",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -22,6 +22,12 @@
       }
     ],
     "security": {
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "**"
+        ]
+      },
       "csp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: asset: https://asset.localhost; font-src 'self' data: https://fonts.gstatic.com https://esm.sh; connect-src 'self' ipc: http://ipc.localhost https://esm.sh https://unpkg.com https://www.youtube.com; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://maps.google.com https://www.google.com https://excalidraw.com https://app.excalidraw.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self';"
     }
   },

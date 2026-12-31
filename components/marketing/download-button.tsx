@@ -21,6 +21,7 @@ import {
   type DetectedOs,
   formatFileSize,
   getArchLabel,
+  getTrackedDownloadHref,
   groupAssetsByOs,
   type LatestReleasePayload,
   RELEASES_ALL_URL,
@@ -154,7 +155,7 @@ export function AllDownloadsMenuContent({
                 return (
                   <a
                     key={asset.name}
-                    href={asset.url}
+                    href={getTrackedDownloadHref(asset)}
                     className={cn(
                       "flex items-center justify-between gap-2 rounded-lg px-2 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple motion-reduce:transition-none",
                       isRecommended

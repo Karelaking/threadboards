@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { PikaIcon } from "@pikaicons/react";
 import {
   CalendarIcon,
@@ -9,7 +10,20 @@ import {
   Settings01Icon,
 } from "@pikaicons/core-free";
 
-import { EventCalendar } from "@/components/calendar/event-calendar";
+const EventCalendar = dynamic(
+  () => import("@/components/calendar/event-calendar").then((mod) => mod.EventCalendar),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        aria-label="Loading calendar"
+        className="flex h-80 w-full items-center justify-center rounded-xl bg-surface/60 text-xs text-muted-foreground"
+      >
+        Loading calendar…
+      </div>
+    ),
+  },
+);
 import { Button } from "@/components/ui/button";
 import {
   Card,

@@ -417,6 +417,19 @@ export function groupAssetsByOs(
  * Picks the best matching installer from the latest GitHub release for a detected device.
  * Falls back cleanly to the releases page when a platform has no asset in the latest release.
  */
+/**
+ * Builds the tracked Vercel serverless redirect URL for a release installer so every
+ * download click logs OS/arch/format/version before redirecting to GitHub Releases.
+ */
+export function getTrackedDownloadHref(asset: ReleaseDownloadAsset): string {
+  const params = new URLSearchParams({
+    asset: asset.name,
+    os: asset.os,
+    arch: asset.arch,
+  });
+  return `/api/download?${params.toString()}`;
+}
+
 export function resolveDownloadForPlatform(
   release: LatestReleasePayload | null,
   detected: ClientPlatformInfo,
@@ -481,7 +494,7 @@ export function resolveDownloadForPlatform(
   ].filter(Boolean);
 
   return {
-    href: chosen.url,
+    href: getTrackedDownloadHref(chosen),
     isDirectAsset: true,
     asset: chosen,
     exactArchMatch,
