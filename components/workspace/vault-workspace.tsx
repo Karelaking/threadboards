@@ -1870,31 +1870,6 @@ export function VaultWorkspace({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                aria-label={
-                  p2pConnectedCount > 0
-                    ? `Device sync (${p2pConnectedCount} connected)`
-                    : "Device sync"
-                }
-                title={
-                  p2pConnectedCount > 0
-                    ? `Device sync (${p2pConnectedCount} connected)`
-                    : "Device-to-device sync (Beta)"
-                }
-                onClick={() => setP2pDialogOpen(true)}
-                className="relative size-7 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:hidden"
-              >
-                <PikaIcon icon={LaptopIcon} className="size-4" aria-hidden="true" />
-                {p2pConnectedCount > 0 && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-1 right-1 size-1.5 rounded-full bg-brand-purple"
-                  />
-                )}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
                 aria-label="Sync vault from disk"
                 title="Sync vault from disk"
                 onClick={() => void refreshVault()}
@@ -2612,6 +2587,8 @@ export function VaultWorkspace({
               setSettingsOpen(false);
               setRevisitOnboarding(true);
             }}
+            p2pConnectedCount={p2pConnectedCount}
+            onOpenDeviceSync={() => setP2pDialogOpen(true)}
             updateStatus={updateStatus}
             onCheckForUpdates={() => void handleCheckForUpdates()}
             onRestartAndUpdate={() => void handleRestartAndUpdate()}

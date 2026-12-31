@@ -48,6 +48,8 @@ interface VaultSettingsViewProps {
   onGlobalConfigUpdated: (next: ModusGlobalConfig) => void;
   onSyncDisk: () => void;
   onOpenOnboarding: () => void;
+  p2pConnectedCount?: number;
+  onOpenDeviceSync?: () => void;
   updateStatus?: UpdateStatus;
   onCheckForUpdates?: () => void;
   onRestartAndUpdate?: () => void;
@@ -169,6 +171,8 @@ export function VaultSettingsView({
   onGlobalConfigUpdated,
   onSyncDisk,
   onOpenOnboarding,
+  p2pConnectedCount = 0,
+  onOpenDeviceSync,
   updateStatus,
   onCheckForUpdates,
   onRestartAndUpdate,
@@ -716,6 +720,39 @@ export function VaultSettingsView({
                       )
                     }
                   />
+                }
+              />
+
+              <SettingRow
+                label="Device sync (Beta)"
+                description={
+                  <>
+                    Pair devices directly over peer-to-peer sync.{" "}
+                    <span className="font-medium text-foreground">
+                      {p2pConnectedCount > 0
+                        ? `${p2pConnectedCount} ${p2pConnectedCount === 1 ? "device" : "devices"} connected`
+                        : "Not connected"}
+                    </span>
+                  </>
+                }
+                control={
+                  onOpenDeviceSync ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={onOpenDeviceSync}
+                      className="h-8 gap-1.5 text-xs pointer-coarse:min-h-10"
+                    >
+                      {p2pConnectedCount > 0 && (
+                        <span
+                          className="size-1.5 rounded-full bg-brand-purple"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>Manage devices</span>
+                    </Button>
+                  ) : null
                 }
               />
 
