@@ -100,7 +100,12 @@ import {
   splitMarkdownFrontmatter,
   updatePageStyle,
 } from "@/lib/modus-page-style";
-import { resolveBannerAssetUrl } from "@/lib/local-asset-url";
+import {
+  evictCorruptBannerCache,
+  loadCachedBannerUrl,
+  resolveBannerAssetUrl,
+  toBannerThumbPath,
+} from "@/lib/local-asset-url";
 import { isModusAssetUrl } from "@/lib/modus-media";
 import {
   getAbsoluteVaultPath,
@@ -800,12 +805,14 @@ function BlockEditorSession({
   React.useEffect(() => {
     if (coverDisplay?.kind !== "image") return;
     let active = true;
-    void Promise.resolve(
-      isModusAssetUrl(coverDisplay.source)
-        ? resolveVaultAssetUrl(coverDisplay.source)
-        : resolveBannerAssetUrl(coverDisplay.source),
-    ).then((url) => {
-      if (active) setResolvedCoverAsset({ source: coverDisplay.source, url });
+    const source = coverDisplay.source;
+    const resolver = isModusAssetUrl(source)
+      ? resolveVaultAssetUrl(source)
+      : source.startsWith("/banners/")
+        ? loadCachedBannerUrl(source)
+        : Promise.resolve(source);
+    void resolver.then((url) => {
+      if (active) setResolvedCoverAsset({ source, url });
     });
     return () => {
       active = false;
@@ -817,7 +824,9 @@ function BlockEditorSession({
         ? resolvedCoverAsset?.source === coverDisplay.source
           ? resolvedCoverAsset.url
           : null
-        : resolveBannerAssetUrl(coverDisplay.source)
+        : resolvedCoverAsset?.source === coverDisplay.source
+          ? resolvedCoverAsset.url
+          : resolveBannerAssetUrl(coverDisplay.source)
       : null;
 
   /** Updates frontmatter-driven page appearance without reloading the BlockNote document. */
@@ -1984,11 +1993,24 @@ function BlockEditorSession({
                 {coverDisplay.kind === "image" && resolvedCoverUrl && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
+                    key={resolvedCoverUrl}
                     src={resolvedCoverUrl}
                     alt=""
                     draggable={false}
                     fetchPriority="high"
                     decoding="async"
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      const src = coverDisplay.source;
+                      if (!src.startsWith("/banners/")) return;
+                      const attempt = Number(img.dataset.fallbackIdx ?? "0");
+                      if (attempt === 0) {
+                        img.dataset.fallbackIdx = "1";
+                        // Self-heal a corrupted cached entry and fall back to bundled thumbnail.
+                        void evictCorruptBannerCache(src);
+                        img.src = toBannerThumbPath(src);
+                      }
+                    }}
                     className="pointer-events-none size-full object-cover"
                     style={{ objectPosition: `center ${effectiveCoverPosition}%` }}
                   />

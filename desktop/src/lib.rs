@@ -1,3 +1,4 @@
+mod banner_cache;
 mod tvcs_commands;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -52,6 +53,9 @@ pub fn run() {
             tvcs_commands::canvas_extract_summary,
             tvcs_commands::markdown_analyze_native,
             tvcs_commands::asset_store_dedup_native,
+            banner_cache::banner_cache_get,
+            banner_cache::banner_cache_put,
+            banner_cache::banner_cache_delete,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Threadboard");

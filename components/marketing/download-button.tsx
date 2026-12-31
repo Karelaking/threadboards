@@ -5,12 +5,12 @@ import { PikaIcon } from "@pikaicons/react";
 import {
   AndroidIcon,
   AppleLogoIcon,
-  CheckTickCircleIcon,
   ChevronDownIcon,
   DownloadBarDownIcon,
   ExternalLinkSquareIcon,
   LaptopIcon,
   PhoneIcon,
+  RefreshIcon,
 } from "@pikaicons/core-free";
 
 import { buttonVariants } from "@/components/ui/button";
@@ -51,20 +51,34 @@ function getOsIcon(os: DetectedOs): NavIcon {
 let sharedReleasePromise: Promise<LatestReleasePayload | null> | null = null;
 let cachedReleasePayload: LatestReleasePayload | null = null;
 
-function fetchLatestReleaseOnce(): Promise<LatestReleasePayload | null> {
-  if (cachedReleasePayload) return Promise.resolve(cachedReleasePayload);
+function fetchLatestReleaseOnce(force = false): Promise<LatestReleasePayload | null> {
+  if (!force && cachedReleasePayload) return Promise.resolve(cachedReleasePayload);
+  if (force) {
+    cachedReleasePayload = null;
+    sharedReleasePromise = null;
+  }
   if (!sharedReleasePromise) {
     sharedReleasePromise = fetch("/api/latest-release", {
       headers: { Accept: "application/json" },
     })
       .then(async (res) => {
-        if (!res.ok) return null;
+        if (!res.ok) {
+          sharedReleasePromise = null;
+          return null;
+        }
         const data = (await res.json()) as LatestReleasePayload;
-        if (!data?.version || !Array.isArray(data.assets)) return null;
+        if (!data?.version || !Array.isArray(data.assets)) {
+          sharedReleasePromise = null;
+          return null;
+        }
         cachedReleasePayload = data;
         return data;
       })
-      .catch(() => null);
+      .catch(() => {
+        // Clear failed promise so retrying can re-fetch cleanly.
+        sharedReleasePromise = null;
+        return null;
+      });
   }
   return sharedReleasePromise;
 }
@@ -80,10 +94,13 @@ export function useAutoDownload(): {
   release: LatestReleasePayload | null;
   resolved: ResolvedDownload;
   ready: boolean;
+  retrying: boolean;
+  retry: () => void;
 } {
   const [platform, setPlatform] = React.useState<ClientPlatformInfo>(UNKNOWN_PLATFORM);
   const [release, setRelease] = React.useState<LatestReleasePayload | null>(null);
   const [ready, setReady] = React.useState(false);
+  const [retrying, setRetrying] = React.useState(false);
 
   React.useEffect(() => {
     let active = true;
@@ -100,21 +117,60 @@ export function useAutoDownload(): {
     };
   }, []);
 
+  const retry = React.useCallback(() => {
+    setRetrying(true);
+    void fetchLatestReleaseOnce(true).then((latest) => {
+      setRelease(latest);
+      setReady(true);
+      setRetrying(false);
+    });
+  }, []);
+
   const resolved = React.useMemo(
     () => resolveDownloadForPlatform(release, platform),
     [release, platform],
   );
 
-  return { platform, release, resolved, ready };
+  return { platform, release, resolved, ready, retrying, retry };
+}
+
+function DownloadsSkeletonList() {
+  return (
+    <div aria-label="Loading installers" className="space-y-3 px-2 py-2.5">
+      {[0, 1].map((groupIdx) => (
+        <div key={groupIdx} className="space-y-1.5">
+          <div className="h-3 w-16 animate-pulse rounded bg-surface motion-reduce:animate-none" />
+          <div className="space-y-1">
+            <div className="flex h-10 items-center justify-between rounded-lg bg-surface/65 px-2.5">
+              <div className="h-3 w-28 animate-pulse rounded bg-foreground/8 motion-reduce:animate-none" />
+              <div className="h-3 w-12 animate-pulse rounded bg-foreground/8 motion-reduce:animate-none" />
+            </div>
+            {groupIdx === 0 ? (
+              <div className="flex h-10 items-center justify-between rounded-lg bg-surface/45 px-2.5">
+                <div className="h-3 w-24 animate-pulse rounded bg-foreground/8 motion-reduce:animate-none" />
+                <div className="h-3 w-12 animate-pulse rounded bg-foreground/8 motion-reduce:animate-none" />
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function AllDownloadsMenuContent({
   release,
   recommendedAssetName,
+  loading = false,
+  retrying = false,
+  onRetry,
   align = "center",
 }: {
   release: LatestReleasePayload | null;
   recommendedAssetName?: string | null;
+  loading?: boolean;
+  retrying?: boolean;
+  onRetry?: () => void;
   align?: "start" | "center" | "end";
 }) {
   const groups = React.useMemo(
@@ -126,24 +182,33 @@ export function AllDownloadsMenuContent({
     <PopoverContent
       align={align}
       sideOffset={10}
-      className="w-80 max-w-[calc(100vw-2rem)] rounded-xl bg-popover p-2 text-popover-foreground shadow-lg"
+      className="w-[min(21.5rem,calc(100vw-2rem))] gap-0 overflow-hidden rounded-xl bg-popover p-0 text-popover-foreground"
     >
-      <div className="flex items-center justify-between gap-2 px-2.5 pt-1.5 pb-2">
-        <p className="text-xs font-semibold tracking-tight text-foreground">
-          All downloads
+      {/* Header */}
+      <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2.5">
+        <p className="text-[13px] font-semibold tracking-tight text-foreground">
+          Choose installer
         </p>
         {release?.version ? (
           <span className="rounded-md bg-surface px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
             v{release.version}
           </span>
+        ) : loading ? (
+          <span className="h-4.5 w-11 animate-pulse rounded-md bg-surface motion-reduce:animate-none" />
         ) : null}
       </div>
 
-      {groups.length > 0 ? (
-        <div className="max-h-80 space-y-2 overflow-y-auto px-0.5 pb-1">
+      {/* Body */}
+      {loading ? (
+        <DownloadsSkeletonList />
+      ) : groups.length > 0 ? (
+        <div
+          aria-label="Available installers"
+          className="max-h-80 space-y-3 overflow-y-auto overscroll-contain scroll-py-2 px-1.5 py-2.5"
+        >
           {groups.map((group) => (
-            <div key={group.os} className="space-y-0.5">
-              <div className="flex items-center gap-1.5 px-2 pt-1 pb-0.5 text-[11px] font-medium text-muted-foreground">
+            <section key={group.os} aria-label={group.label} className="space-y-0.5">
+              <div className="flex items-center gap-1.5 px-2 pb-1 text-[11px] font-medium text-muted-foreground">
                 <PikaIcon icon={getOsIcon(group.os)} className="size-3.5" aria-hidden="true" />
                 <span>{group.label}</span>
               </div>
@@ -156,59 +221,90 @@ export function AllDownloadsMenuContent({
                   <a
                     key={asset.name}
                     href={getTrackedDownloadHref(asset)}
+                    title={asset.name}
                     className={cn(
-                      "flex items-center justify-between gap-2 rounded-lg px-2 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple motion-reduce:transition-none",
+                      "group flex min-h-10 items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition-[background-color,transform] duration-150 active:scale-[0.99] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-purple pointer-coarse:min-h-11 motion-reduce:transition-none motion-reduce:active:transform-none",
                       isRecommended
-                        ? "bg-brand-purple-soft text-foreground hover:bg-brand-purple/18"
+                        ? "bg-brand-purple-soft text-foreground hover:bg-brand-purple/15"
                         : "text-foreground hover:bg-surface",
                     )}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="truncate text-xs font-medium">{asset.format}</span>
-                        {archText ? (
-                          <span className="shrink-0 text-[11px] text-muted-foreground">
-                            {archText}
+                        <span className="truncate text-[12.5px] font-medium leading-tight">
+                          {asset.format}
+                        </span>
+                        {isRecommended ? (
+                          <span className="shrink-0 rounded px-1 py-px text-[11px] font-medium leading-tight text-brand-purple">
+                            Recommended
                           </span>
                         ) : null}
                       </div>
+                      {archText ? (
+                        <p className="mt-0.5 text-[11px] leading-tight text-muted-foreground">
+                          {archText}
+                        </p>
+                      ) : null}
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {isRecommended ? (
-                        <PikaIcon
-                          icon={CheckTickCircleIcon}
-                          className="size-3.5 text-brand-purple"
-                          aria-label="Recommended for your device"
-                        />
-                      ) : null}
+                    <div className="flex shrink-0 items-center gap-2">
                       {sizeText ? (
                         <span className="text-[11px] text-muted-foreground tabular-nums">
                           {sizeText}
                         </span>
                       ) : null}
+                      <PikaIcon
+                        icon={DownloadBarDownIcon}
+                        className={cn(
+                          "size-3.5 shrink-0 transition-opacity duration-150 motion-reduce:transition-none",
+                          isRecommended
+                            ? "text-brand-purple opacity-100"
+                            : "text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
+                        )}
+                        aria-hidden="true"
+                      />
                     </div>
                   </a>
                 );
               })}
-            </div>
+            </section>
           ))}
         </div>
       ) : (
-        <div className="px-2.5 py-3 text-xs text-muted-foreground">
-          Browse installers for Windows, macOS, Linux, Android, and iOS on GitHub Releases.
+        <div className="space-y-2.5 px-3.5 py-4 text-xs text-muted-foreground">
+          <p className="leading-relaxed">
+            Could not load the latest installer list right now. You can retry or browse every
+            platform directly on GitHub Releases.
+          </p>
+          {onRetry ? (
+            <button
+              type="button"
+              disabled={retrying}
+              onClick={onRetry}
+              className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-brand-purple disabled:opacity-60 pointer-coarse:min-h-10 motion-reduce:transition-none"
+            >
+              <PikaIcon
+                icon={RefreshIcon}
+                className={cn("size-3", retrying && "animate-spin motion-reduce:animate-none")}
+                aria-hidden="true"
+              />
+              <span>{retrying ? "Refreshing…" : "Retry"}</span>
+            </button>
+          ) : null}
         </div>
       )}
 
-      <div className="mt-1 border-t border-border/70 pt-1.5">
+      {/* Footer */}
+      <div className="border-t border-border/70 px-1.5 py-1.5">
         <a
           href={RELEASES_ALL_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center justify-between rounded-lg px-2.5 py-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-brand-purple motion-reduce:transition-none"
+          className="flex min-h-8 items-center justify-between rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-purple pointer-coarse:min-h-10 motion-reduce:transition-none"
         >
           <span>View all releases on GitHub</span>
           <PikaIcon icon={ExternalLinkSquareIcon} className="size-3.5" aria-hidden="true" />
+          <span className="sr-only"> (opens in a new tab)</span>
         </a>
       </div>
     </PopoverContent>
@@ -220,7 +316,7 @@ export function AllDownloadsMenuContent({
  * while giving every visitor one-click access to all platforms and installer formats.
  */
 export function HeroDownloadSplitButton() {
-  const { platform, release, resolved } = useAutoDownload();
+  const { platform, release, resolved, ready, retrying, retry } = useAutoDownload();
   const osIcon = getOsIcon(platform.os);
   const externalFallback = !resolved.isDirectAsset;
 
@@ -247,15 +343,22 @@ export function HeroDownloadSplitButton() {
               <button
                 type="button"
                 aria-label="Choose another platform or installer format"
-                className="inline-flex w-10 shrink-0 cursor-pointer items-center justify-center text-brand-purple-foreground transition-colors hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:outline-none focus-visible:ring-inset motion-reduce:transition-none dark:hover:bg-white/10"
+                className="group/trigger inline-flex w-10 shrink-0 cursor-pointer items-center justify-center text-brand-purple-foreground transition-colors hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:outline-none focus-visible:ring-inset pointer-coarse:w-11 motion-reduce:transition-none dark:hover:bg-white/10"
               />
             }
           >
-            <PikaIcon icon={ChevronDownIcon} className="size-4" aria-hidden="true" />
+            <PikaIcon
+              icon={ChevronDownIcon}
+              className="size-4 transition-transform duration-150 group-data-popup-open/trigger:rotate-180 motion-reduce:transition-none"
+              aria-hidden="true"
+            />
           </PopoverTrigger>
           <AllDownloadsMenuContent
             release={release}
             recommendedAssetName={resolved.asset?.name}
+            loading={!ready}
+            retrying={retrying}
+            onRetry={retry}
             align="center"
           />
         </Popover>
@@ -279,7 +382,7 @@ export function AllPlatformsDownloadTrigger({
   className?: string;
   label?: string;
 }) {
-  const { release, resolved } = useAutoDownload();
+  const { release, resolved, ready, retrying, retry } = useAutoDownload();
 
   return (
     <Popover>
@@ -289,18 +392,25 @@ export function AllPlatformsDownloadTrigger({
             type="button"
             aria-label={label}
             className={cn(
-              "inline-flex min-h-11 cursor-pointer items-center gap-1 py-2 text-sm font-medium text-muted-foreground underline decoration-border underline-offset-4 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-purple motion-reduce:transition-none",
+              "group/trigger inline-flex min-h-11 cursor-pointer items-center gap-1 py-2 text-sm font-medium text-muted-foreground underline decoration-border underline-offset-4 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-purple motion-reduce:transition-none",
               className,
             )}
           />
         }
       >
         <span>{label}</span>
-        <PikaIcon icon={ChevronDownIcon} className="size-3.5" aria-hidden="true" />
+        <PikaIcon
+          icon={ChevronDownIcon}
+          className="size-3.5 transition-transform duration-150 group-data-popup-open/trigger:rotate-180 motion-reduce:transition-none"
+          aria-hidden="true"
+        />
       </PopoverTrigger>
       <AllDownloadsMenuContent
         release={release}
         recommendedAssetName={resolved.asset?.name}
+        loading={!ready}
+        retrying={retrying}
+        onRetry={retry}
         align="center"
       />
     </Popover>
