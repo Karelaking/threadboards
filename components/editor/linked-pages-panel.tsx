@@ -135,7 +135,12 @@ function LinkedPageCard({
             />
           </button>
         </HoverCardTrigger>
-        <HoverCardContent side="top" sideOffset={6}>
+        <HoverCardContent
+          side="top"
+          align="start"
+          sideOffset={8}
+          className="z-50 w-76 max-w-[calc(100vw-2rem)] rounded-xl border border-border/80 bg-popover p-3.5 shadow-lg ring-0"
+        >
           <LinkedPagePeekContent file={file} onOpen={() => onOpen(file.path)} />
         </HoverCardContent>
       </HoverCard>

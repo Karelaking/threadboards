@@ -51,56 +51,71 @@ export function LinkedPagePeekContent({
     [file, isCanvas, isDb],
   );
   const metaParts: string[] = [];
-  if (file?.folder) metaParts.push(file.folder);
-  if (isCanvas) metaParts.push("Canvas");
-  else if (isDb) metaParts.push("Database");
-  else if (file && file.wordCount > 0) {
+  metaParts.push(file?.folder || (file ? "Vault root" : "Not created yet"));
+  if (file && !isCanvas && !isDb && file.wordCount > 0) {
     metaParts.push(`${file.wordCount} ${file.wordCount === 1 ? "word" : "words"}`);
   }
   if (connectionCount && connectionCount > 0) {
     metaParts.push(`${connectionCount} ${connectionCount === 1 ? "link" : "links"}`);
   }
+  const kindLabel = !file ? "Missing" : isCanvas ? "Canvas" : isDb ? "Database" : "Note";
 
   return (
-    <div className={cn("flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2.5", className)}>
+    <div className={cn("flex w-full flex-col gap-2.5", className)}>
       <div className="flex items-start gap-2.5">
         <span
           className={cn(
-            "mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border",
-            isCanvas
-              ? "border-brand-purple/25 bg-brand-purple-soft text-brand-purple"
-              : "border-border/80 bg-surface/70 text-brand-purple",
+            "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border",
+            !file
+              ? "border-dashed border-border/80 bg-surface/40 text-muted-foreground"
+              : isCanvas
+                ? "border-brand-purple/25 bg-brand-purple-soft/70 text-brand-purple"
+                : "border-border/80 bg-surface/80 text-muted-foreground",
           )}
         >
           {file?.icon ? (
             <PageIconView
               icon={file.icon}
-              className="text-[16px] leading-none"
-              imageClassName="size-5 rounded-sm object-cover"
+              className="text-[15px] leading-none"
+              imageClassName="size-4.5 rounded-sm object-cover"
             />
           ) : (
             <PikaIcon
               icon={isCanvas ? LayerThreeIcon : isDb ? DatabaseIcon : File02Icon}
-              className="size-4.5"
+              className="size-4"
               aria-hidden="true"
             />
           )}
         </span>
+
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-foreground" title={file?.path ?? title}>
-            {title}
-          </p>
-          {metaParts.length > 0 && (
-            <p className="truncate font-mono text-[10.5px] text-muted-foreground">
-              {metaParts.join(" · ")}
+          <div className="flex items-center justify-between gap-2">
+            <p
+              className="truncate text-[13px] leading-tight font-semibold text-foreground"
+              title={file?.path ?? title}
+            >
+              {title}
             </p>
-          )}
+            <span
+              className={cn(
+                "shrink-0 rounded px-1.5 py-0.5 text-[11px] leading-none font-medium",
+                isCanvas
+                  ? "bg-brand-purple-soft/70 text-brand-purple"
+                  : "bg-surface text-muted-foreground",
+              )}
+            >
+              {kindLabel}
+            </span>
+          </div>
+          <p className="mt-1 truncate text-[11px] text-muted-foreground">
+            {metaParts.join(" · ")}
+          </p>
         </div>
       </div>
 
       {file ? (
         previewLines.length > 0 ? (
-          <div className="flex flex-col gap-1 border-l-2 border-brand-purple/30 pl-2.5 text-xs leading-relaxed text-muted-foreground">
+          <div className="flex flex-col gap-1 border-t border-border/60 pt-2 text-xs leading-relaxed text-muted-foreground">
             {previewLines.map((line, idx) => (
               <p key={idx} className="line-clamp-2 text-pretty">
                 {line}
@@ -108,28 +123,42 @@ export function LinkedPagePeekContent({
             ))}
           </div>
         ) : (
-          <p className="text-xs italic text-muted-foreground/70">
-            {isCanvas ? "Interactive canvas" : isDb ? "Database view" : "Empty page"}
+          <p className="border-t border-border/60 pt-2 text-xs text-muted-foreground/80">
+            {isCanvas ? "Interactive infinite canvas" : isDb ? "Structured database view" : "Empty note"}
           </p>
         )
       ) : (
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          This page does not exist yet. Create it to start writing.
+        <p className="border-t border-border/60 pt-2 text-xs leading-relaxed text-muted-foreground">
+          This page doesn&apos;t exist yet. Create it to start writing.
         </p>
       )}
 
       {(onOpen || onCreate) && (
-        <div className="flex items-center justify-end gap-1.5 border-t border-border/70 pt-2">
+        <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2">
+          <span className="truncate font-mono text-[11px] text-muted-foreground/75">
+            {file ? file.name : "New page"}
+          </span>
           {file && onOpen && (
-            <Button type="button" size="xs" variant="ghost" onClick={onOpen} className="gap-1">
-              <span>Open page</span>
-              <PikaIcon icon={ArrowRightIcon} className="size-3.5" aria-hidden="true" />
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              onClick={onOpen}
+              className="h-6 shrink-0 gap-1 px-2 text-[11px] font-medium text-brand-purple hover:bg-brand-purple-soft/50 hover:text-brand-purple"
+            >
+              <span>Open</span>
+              <PikaIcon icon={ArrowRightIcon} className="size-3" aria-hidden="true" />
             </Button>
           )}
           {!file && missingTarget && onCreate && (
-            <Button type="button" size="xs" onClick={onCreate} className="gap-1">
-              <PikaIcon icon={PlusIcon} className="size-3.5" aria-hidden="true" />
-              <span>Create page</span>
+            <Button
+              type="button"
+              size="xs"
+              onClick={onCreate}
+              className="h-6 shrink-0 gap-1 bg-brand-purple px-2.5 text-[11px] font-medium text-brand-purple-foreground hover:bg-brand-purple/90"
+            >
+              <PikaIcon icon={PlusIcon} className="size-3" aria-hidden="true" />
+              <span>Create</span>
             </Button>
           )}
         </div>

@@ -55,8 +55,8 @@ export function ModusPageLinkChip({
     <span contentEditable={false} className="inline align-baseline select-none">
       <HoverCard>
         <HoverCardTrigger
-          delay={140}
-          closeDelay={100}
+          delay={120}
+          closeDelay={120}
           render={
             <button
               type="button"
@@ -67,7 +67,7 @@ export function ModusPageLinkChip({
               }}
               title={resolved ? resolved.path : `Create "${displayLabel}"`}
               className={cn(
-                "mx-[1px] inline-flex max-w-[16rem] cursor-pointer items-center gap-1 rounded-md border px-1.5 py-[1px] align-baseline text-[0.875em] font-medium leading-[1.35] transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple motion-reduce:transition-none",
+                "mx-[1px] inline-flex h-[1.45em] max-w-[16rem] cursor-pointer items-center gap-1 rounded-md border px-1.5 align-[-0.22em] text-[0.875em] font-medium leading-none transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple motion-reduce:transition-none",
                 resolved
                   ? isCanvas
                     ? "border-brand-purple/25 bg-brand-purple-soft/50 text-brand-purple hover:border-brand-purple/50 hover:bg-brand-purple-soft/80"
@@ -99,7 +99,12 @@ export function ModusPageLinkChip({
             </button>
           }
         />
-        <HoverCardContent side="top" sideOffset={6} className="z-50">
+        <HoverCardContent
+          side="bottom"
+          align="start"
+          sideOffset={8}
+          className="z-50 w-76 max-w-[calc(100vw-2rem)] rounded-xl border border-border/80 bg-popover p-3.5 shadow-lg ring-0"
+        >
           <LinkedPagePeekContent
             file={resolved}
             missingTarget={resolved ? undefined : displayLabel}
