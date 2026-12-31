@@ -139,7 +139,7 @@ function LinkedPageCard({
           side="top"
           align="start"
           sideOffset={8}
-          className="z-50 w-76 max-w-[calc(100vw-2rem)] rounded-xl border border-border/80 bg-popover p-3.5 shadow-lg ring-0"
+          className="z-50 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-border/80 bg-popover p-0 shadow-xl ring-0"
         >
           <LinkedPagePeekContent file={file} onOpen={() => onOpen(file.path)} />
         </HoverCardContent>
