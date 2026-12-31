@@ -1,10 +1,13 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { PikaIcon } from "@pikaicons/react";
-import { ArrowRightIcon, FolderIcon, LayerThreeIcon } from "@pikaicons/core-free";
+import { DownloadBarDownIcon, LayerThreeIcon } from "@pikaicons/core-free";
 
+import {
+  HeroDownloadSplitButton,
+  useAutoDownload,
+} from "@/components/marketing/download-button";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "cn";
 
@@ -248,29 +251,14 @@ export function HeroCtaWithPlanes() {
   const rightHover = useHoverDensity();
 
   return (
-    <div className="mt-2 flex w-full flex-col items-start gap-2.5 sm:mt-6 sm:w-auto sm:flex-row sm:items-center sm:justify-center sm:gap-4">
+    <div className="mt-2 flex w-full flex-col items-start gap-2.5 sm:mt-6 sm:w-auto sm:flex-row sm:items-start sm:justify-center sm:gap-4">
       <div
         onMouseEnter={leftHover.onMouseEnter}
         onMouseLeave={leftHover.onMouseLeave}
         className="relative"
       >
         <ButtonFlightLayer delay={0.12} hoverLevel={leftHover.level} hovered={leftHover.hovered} />
-        <Link
-          href="/home"
-          aria-label="Open your local vault"
-          className={cn(
-            buttonVariants(),
-            "relative z-10 h-11 gap-2.5 rounded-full bg-brand-purple px-6 text-sm font-medium text-brand-purple-foreground shadow-sm hover:bg-brand-purple/90 has-data-[icon=inline-start]:pl-6 sm:text-base",
-          )}
-        >
-          <PikaIcon
-            icon={FolderIcon}
-            data-icon="inline-start"
-            className="size-4 shrink-0"
-            aria-hidden="true"
-          />
-          <span>Open your local vault</span>
-        </Link>
+        <HeroDownloadSplitButton />
       </div>
 
       <div
@@ -309,6 +297,8 @@ export function HeroCtaWithPlanes() {
  * on mouse hover / keyboard focus, without forced layout reflows during initial page load.
  */
 export function ClosingCtaButton() {
+  const { resolved } = useAutoDownload();
+  const externalFallback = !resolved.isDirectAsset;
   const anchorRef = React.useRef<HTMLAnchorElement | null>(null);
   const labelRef = React.useRef<HTMLSpanElement | null>(null);
   const circleRef = React.useRef<HTMLSpanElement | null>(null);
@@ -360,10 +350,11 @@ export function ClosingCtaButton() {
   };
 
   return (
-    <Link
+    <a
       ref={anchorRef}
-      href="/home"
-      aria-label="Open your local vault"
+      href={resolved.href}
+      aria-label={resolved.label}
+      {...(externalFallback ? { target: "_blank", rel: "noopener noreferrer" } : undefined)}
       onPointerEnter={(e) => {
         if (e.pointerType === "mouse") setActive(true);
       }}
@@ -383,7 +374,7 @@ export function ClosingCtaButton() {
         style={{ transform: engaged ? `translateX(${layoutMetrics.text}px)` : "translateX(0px)" }}
         className="inline-block transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
       >
-        Open your local vault
+        {resolved.label}
       </span>
       <span
         ref={circleRef}
@@ -395,8 +386,8 @@ export function ClosingCtaButton() {
         }}
         className="relative z-10 flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-brand-purple shadow-xs transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none forced-colors:border forced-colors:border-[ButtonText] dark:text-brand-purple-foreground"
       >
-        <PikaIcon icon={ArrowRightIcon} className="size-4" />
+        <PikaIcon icon={DownloadBarDownIcon} className="size-4" />
       </span>
-    </Link>
+    </a>
   );
 }

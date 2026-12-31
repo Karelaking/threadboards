@@ -84,7 +84,10 @@ import {
 import { VaultPageGlyph } from "@/components/editor/page-customization";
 import { VaultOnboarding } from "@/components/workspace/vault-onboarding";
 import { UpdateBanner } from "@/components/workspace/update-banner";
-import { VaultSettingsView } from "@/components/workspace/vault-settings-view";
+import {
+  type SettingsSectionId,
+  VaultSettingsView,
+} from "@/components/workspace/vault-settings-view";
 import { VaultWorkspaceSkeleton } from "@/components/workspace/vault-skeleton";
 import {
   downloadLatestUpdateSilently,
@@ -530,6 +533,8 @@ export function VaultWorkspace({
   const [expandedFolders, setExpandedFolders] = React.useState<Record<string, boolean>>({});
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [settingsInitialSection, setSettingsInitialSection] =
+    React.useState<SettingsSectionId>("vault");
   const [p2pDialogOpen, setP2pDialogOpen] = React.useState(false);
   const [historyOpen, setHistoryOpen] = React.useState(false);
   const [historyRestoreNonce, setHistoryRestoreNonce] = React.useState(0);
@@ -2188,6 +2193,7 @@ export function VaultWorkspace({
               aria-current={settingsOpen ? "page" : undefined}
               onClick={() => {
                 setHistoryOpen(false);
+                setSettingsInitialSection("vault");
                 setSettingsOpen((prev) => !prev);
               }}
               className={cn(
@@ -2576,6 +2582,8 @@ export function VaultWorkspace({
         {/* Route Content: Full-page Settings, Version diff editor, active Canvas / Block Editor / Project Graph Map / Library */}
         {settingsOpen ? (
           <VaultSettingsView
+            key={settingsInitialSection}
+            initialSection={settingsInitialSection}
             config={vaultState.config}
             globalConfig={globalConfig}
             vaultState={vaultState}
@@ -2822,7 +2830,10 @@ export function VaultWorkspace({
           onCreateFile={(kind) => void handleCreateFileDirect(kind)}
           onNewFolder={() => setNewFolderModal({ open: true, name: "" })}
           onOpenSync={() => setP2pDialogOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => {
+            setSettingsInitialSection("vault");
+            setSettingsOpen(true);
+          }}
           onRefreshVault={() => void refreshVault()}
           onToggleTheme={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
           onToggleFavorite={(target) => void handleToggleFavorite(target)}
@@ -3007,6 +3018,11 @@ export function VaultWorkspace({
           installing={updateInstalling}
           onRestartAndUpdate={() => void handleRestartAndUpdate()}
           onDismiss={() => setUpdateBannerDismissed(true)}
+          onOpenReleaseNotes={() => {
+            setHistoryOpen(false);
+            setSettingsInitialSection("updates");
+            setSettingsOpen(true);
+          }}
         />
       )}
 

@@ -2,6 +2,7 @@ import * as React from "react";
 import dynamic from "next/dynamic";
 import type { Metadata } from "next";
 
+import { AllPlatformsDownloadTrigger } from "@/components/marketing/download-button";
 import { FloatingNavbar } from "@/components/marketing/floating-navbar";
 import { SiteFooter } from "@/components/marketing/site-footer";
 import {
@@ -436,12 +437,7 @@ export default function Home() {
               </h2>
               <div className="flex flex-wrap items-center justify-start gap-x-6 gap-y-3 sm:justify-center">
                 <ClosingCtaButton />
-                <a
-                  href="#how-it-works"
-                  className="inline-flex min-h-11 items-center py-2 text-sm font-medium text-muted-foreground underline decoration-border underline-offset-4 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-purple"
-                >
-                  See the interactive demo
-                </a>
+                <AllPlatformsDownloadTrigger />
               </div>
             </div>
           </div>

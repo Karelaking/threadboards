@@ -6,14 +6,15 @@ import { PikaIcon } from "@pikaicons/react";
 import {
   BulbOnIcon,
   BurgerMenuThreeIcon,
+  DownloadBarDownIcon,
   File02Icon,
-  FolderIcon,
   GithubIcon,
   GridDashboard02Icon,
-  LockOpenIcon,
   PaintBrushIcon,
   QuestionMarkCircleIcon,
 } from "@pikaicons/core-free";
+
+import { useAutoDownload } from "@/components/marketing/download-button";
 
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
@@ -245,6 +246,9 @@ export function FloatingNavbar() {
     };
   }, []);
 
+  const { resolved } = useAutoDownload();
+  const downloadExternal = !resolved.isDirectAsset;
+
   return (
     <header className="pointer-events-none fixed inset-x-0 top-3.5 z-40 px-4 sm:top-5 sm:px-6">
       <div
@@ -375,21 +379,14 @@ export function FloatingNavbar() {
 
               <NavigationMenuItem>
                 <NavigationMenuLink
-                  render={<Link href="/library" aria-label="Open Library" />}
-                  className={`h-13.5 gap-0 rounded-full py-0 text-sm font-medium text-foreground/80 transition-[padding] hover:bg-foreground/8 hover:text-foreground focus-visible:ring-ring/70 ${NAV_MOTION} ${
-                    compact ? "px-3.75" : "px-3.5"
-                  }`}
-                >
-                  <NavLabel compact={compact} icon={FolderIcon} label="Library" />
-                </NavigationMenuLink>
-              </NavigationMenuItem>
-
-              <NavigationMenuItem>
-                <NavigationMenuLink
-                  render={<Link href="/home" aria-label="Open vault" />}
+                  href={resolved.href}
+                  aria-label={resolved.label}
+                  {...(downloadExternal
+                    ? { target: "_blank", rel: "noopener noreferrer" }
+                    : undefined)}
                   className="h-13.5 gap-0 rounded-full bg-brand-purple-soft p-3.75 text-sm font-medium text-brand-purple transition-[padding] hover:bg-brand-purple/20 focus-visible:ring-ring/70"
                 >
-                  <NavLabel compact={compact} icon={LockOpenIcon} label="Open vault" />
+                  <NavLabel compact={compact} icon={DownloadBarDownIcon} label="Download" />
                 </NavigationMenuLink>
               </NavigationMenuItem>
             </NavigationMenuList>
@@ -458,18 +455,15 @@ export function FloatingNavbar() {
                   >
                     Help &amp; Docs
                   </Link>
-                  <Link
-                    href="/home"
+                  <a
+                    href={resolved.href}
+                    {...(downloadExternal
+                      ? { target: "_blank", rel: "noopener noreferrer" }
+                      : undefined)}
                     className="rounded-xl bg-brand-purple-soft px-3 py-3 text-sm font-medium text-brand-purple hover:bg-brand-purple/20 focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
                   >
-                    Open vault
-                  </Link>
-                  <Link
-                    href="/library"
-                    className="rounded-xl px-3 py-3 text-sm font-medium text-foreground hover:bg-foreground/8 focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
-                  >
-                    Library
-                  </Link>
+                    {resolved.label}
+                  </a>
                 </nav>
               </PopoverContent>
             </Popover>

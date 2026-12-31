@@ -2,15 +2,14 @@
 
 import * as React from "react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { PikaIcon } from "@pikaicons/react";
 import {
-  ArrowRightIcon,
   CheckTickCircleIcon,
   CodeIcon,
   CopyIcon,
   DatabaseIcon,
   DeleteDustbin01Icon,
+  DownloadBarDownIcon,
   EyeOnIcon,
   File02Icon,
   GlobeIcon,
@@ -23,6 +22,8 @@ import {
   RefreshIcon,
   ThreeDotsMenuHorizontalIcon,
 } from "@pikaicons/core-free";
+
+import { useAutoDownload } from "@/components/marketing/download-button";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -352,6 +353,7 @@ function buildInitialSamples(): SampleNote[] {
 }
 
 export function WorkflowShowcase(): React.ReactNode {
+  const { resolved: downloadResolved } = useAutoDownload();
   const [samples, setSamples] = React.useState<SampleNote[]>(buildInitialSamples);
   const [activeId, setActiveId] = React.useState<string>("study-note");
   const [displayId, setDisplayId] = React.useState<string>("study-note");
@@ -998,7 +1000,7 @@ export function WorkflowShowcase(): React.ReactNode {
                 )}
               </div>
 
-              {/* Right: View Switcher + Reset + Page Options Menu + Open vault */}
+              {/* Right: View Switcher + Reset + Page Options Menu + Download */}
               <div className="flex shrink-0 items-center gap-1">
                 <div
                   role="group"
@@ -1292,10 +1294,17 @@ export function WorkflowShowcase(): React.ReactNode {
                   size="sm"
                   nativeButton={false}
                   className="hidden h-7 gap-1 px-2.5 text-xs sm:inline-flex"
-                  render={<Link href="/home" />}
+                  render={
+                    <a
+                      href={downloadResolved.href}
+                      {...(!downloadResolved.isDirectAsset
+                        ? { target: "_blank", rel: "noopener noreferrer" }
+                        : undefined)}
+                    />
+                  }
                 >
-                  <span>Open vault</span>
-                  <PikaIcon icon={ArrowRightIcon} className="size-3" aria-hidden="true" />
+                  <PikaIcon icon={DownloadBarDownIcon} className="size-3" aria-hidden="true" />
+                  <span>Download</span>
                 </Button>
               </div>
             </div>
@@ -1697,10 +1706,17 @@ export function WorkflowShowcase(): React.ReactNode {
               size="sm"
               nativeButton={false}
               className="h-9 w-full gap-1.5 text-xs"
-              render={<Link href="/home" />}
+              render={
+                <a
+                  href={downloadResolved.href}
+                  {...(!downloadResolved.isDirectAsset
+                    ? { target: "_blank", rel: "noopener noreferrer" }
+                    : undefined)}
+                />
+              }
             >
-              <span>Open your vault</span>
-              <PikaIcon icon={ArrowRightIcon} className="size-3.5" aria-hidden="true" />
+              <PikaIcon icon={DownloadBarDownIcon} className="size-3.5" aria-hidden="true" />
+              <span>{downloadResolved.label}</span>
             </Button>
           </div>
         </div>
