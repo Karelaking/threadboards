@@ -70,7 +70,6 @@ import {
 } from "@/components/editor/page-customization";
 import { BlockTrackerRail } from "@/components/editor/block-tracker-rail";
 import { CommentsPanel, type PendingInlineComment } from "@/components/editor/comments-panel";
-import { LinkedPagesPanel } from "@/components/editor/linked-pages-panel";
 import { VaultMultiLinkDialog } from "@/components/editor/vault-multi-link-dialog";
 import {
   addCommentReply,
@@ -83,11 +82,7 @@ import {
   toggleResolveThread,
   updateCommentMessage,
 } from "@/lib/modus-comments";
-import {
-  getBacklinksForFile,
-  getOutgoingLinksForFile,
-  getUnresolvedLinkTargets,
-} from "@/lib/modus-graph";
+import { getOutgoingLinksForFile } from "@/lib/modus-graph";
 import { extractDocumentStats, parseMarkdownToDocument } from "@/lib/markdown-blocks";
 import { stripVaultExtension } from "@/lib/modus-canvas";
 import { DB_VIEW_LABELS, type DbViewType } from "@/lib/modus-db";
@@ -451,29 +446,6 @@ function BlockEditorSession({
     }
     return merged;
   }, [allFiles, file, fileByPath, nativeLinks, rawSource]);
-
-  const backlinks = React.useMemo(() => {
-    const base = getBacklinksForFile(allFiles, file.path);
-    if (!nativeLinks || nativeLinks.path !== file.path || nativeLinks.result.backlinks.length === 0) {
-      return base;
-    }
-    const seen = new Set(base.map((f) => f.path));
-    const merged = base.slice();
-    for (const p of nativeLinks.result.backlinks) {
-      if (p === file.path || seen.has(p)) continue;
-      const source = fileByPath.get(p);
-      if (source) {
-        seen.add(p);
-        merged.push(source);
-      }
-    }
-    return merged;
-  }, [allFiles, file.path, fileByPath, nativeLinks]);
-
-  const unresolvedTargets = React.useMemo(
-    () => getUnresolvedLinkTargets(allFiles, file, 30, rawSource),
-    [allFiles, file, rawSource],
-  );
 
   const handleConfirmMultiLinks = React.useCallback(
     (selectedFiles: VaultFileRecord[]) => {
@@ -2286,17 +2258,6 @@ function BlockEditorSession({
                   </div>
                 )}
               </div>
-
-              <LinkedPagesPanel
-                outgoingLinks={outgoingLinks}
-                backlinks={backlinks}
-                currentTitle={titleDraft || file.title}
-                currentPath={file.path}
-                unresolvedTargets={unresolvedTargets}
-                locked={isPageLocked}
-                onOpenPage={onOpenWikiLink}
-                onOpenLinkDialog={isPageLocked ? undefined : () => setMultiLinkOpen(true)}
-              />
             </div>
           </div>
 

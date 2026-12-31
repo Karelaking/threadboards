@@ -60,3 +60,6 @@ v11
 *.swp
 *.swo
 Thumbs.db
+
+.threadboard.key
+.threadboard.key.pub
