@@ -1,0 +1,18 @@
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+
+/* Harmonize Fumadocs surfaces and accent with Threadboard's calm matte palette */
+:root {
+  --color-fd-primary: var(--brand-purple);
+  --color-fd-primary-foreground: var(--brand-purple-foreground);
+  --color-fd-background: var(--background);
+  --color-fd-foreground: var(--foreground);
+  --color-fd-muted: var(--surface);
+  --color-fd-muted-foreground: var(--muted-foreground);
+  --color-fd-border: var(--border);
+  --color-fd-card: var(--card);
+  --color-fd-card-foreground: var(--card-foreground);
+  --color-fd-popover: var(--popover);
+  --color-fd-popover-foreground: var(--popover-foreground);
+  --color-fd-ring: var(--brand-purple);
+}

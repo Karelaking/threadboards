@@ -45,6 +45,7 @@ const WORKSPACE_LINKS = [
   { label: "Features", href: "#capabilities" },
   { label: "Use cases", href: "#use-cases" },
   { label: "FAQ", href: "#faq" },
+  { label: "Help & Docs", href: "/docs" },
 ] as const;
 
 const OPEN_SOURCE_LINKS = [

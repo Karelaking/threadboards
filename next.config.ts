@@ -1,4 +1,7 @@
 import type { NextConfig } from "next";
+import { createMDX } from "fumadocs-mdx/next";
+
+const withMDX = createMDX();
 
 const isDev = process.env.NODE_ENV !== "production";
 const isTauriBuild = process.env.BUILD_TARGET === "tauri";
@@ -164,4 +167,4 @@ const nextConfig: NextConfig = {
       }),
 };
 
-export default nextConfig;
+export default isTauriBuild ? nextConfig : withMDX(nextConfig);

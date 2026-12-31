@@ -1,6 +1,6 @@
 {
   "name": "threadboard",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -42,6 +42,9 @@
     "cn": "^0.5.2",
     "date-fns": "^4.4.0",
     "embla-carousel-react": "^8.6.0",
+    "fumadocs-core": "^17",
+    "fumadocs-mdx": "^16",
+    "fumadocs-ui": "^17",
     "idb": "^8.0.4",
     "input-otp": "^1.5.0",
     "motion": "^15.0.1",
@@ -68,6 +71,7 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@tauri-apps/cli": "^2.13.1",
+    "@types/mdx": "^2",
     "@types/node": "^26",
     "@types/papaparse": "^5.5.3",
     "@types/qrcode": "^1.5.6",

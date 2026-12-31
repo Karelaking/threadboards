@@ -364,6 +364,17 @@ export function FloatingNavbar() {
 
               <NavigationMenuItem>
                 <NavigationMenuLink
+                  render={<Link href="/docs" aria-label="Documentation" />}
+                  className={`h-13.5 gap-0 rounded-full py-0 text-sm font-medium text-foreground/80 transition-[padding] hover:bg-foreground/8 hover:text-foreground focus-visible:ring-ring/70 ${NAV_MOTION} ${
+                    compact ? "px-3.75" : "px-3.5"
+                  }`}
+                >
+                  <NavLabel compact={compact} icon={File02Icon} label="Docs" />
+                </NavigationMenuLink>
+              </NavigationMenuItem>
+
+              <NavigationMenuItem>
+                <NavigationMenuLink
                   render={<Link href="/library" aria-label="Open Library" />}
                   className={`h-13.5 gap-0 rounded-full py-0 text-sm font-medium text-foreground/80 transition-[padding] hover:bg-foreground/8 hover:text-foreground focus-visible:ring-ring/70 ${NAV_MOTION} ${
                     compact ? "px-3.75" : "px-3.5"
@@ -441,6 +452,12 @@ export function FloatingNavbar() {
                   >
                     FAQ
                   </a>
+                  <Link
+                    href="/docs"
+                    className="rounded-xl px-3 py-3 text-sm font-medium text-foreground hover:bg-foreground/8 focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"
+                  >
+                    Help &amp; Docs
+                  </Link>
                   <Link
                     href="/home"
                     className="rounded-xl bg-brand-purple-soft px-3 py-3 text-sm font-medium text-brand-purple hover:bg-brand-purple/20 focus-visible:ring-3 focus-visible:ring-ring/70 focus-visible:outline-none"

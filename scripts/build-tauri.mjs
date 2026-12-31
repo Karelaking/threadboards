@@ -10,6 +10,7 @@ const SKIP_SUFFIX = ".tauri-skip";
 // and restored unconditionally in `finally`.
 const PARKED_TARGETS = [
   "app/api",
+  "app/docs",
   "app/p",
   "app/well-known",
   "app/llms.txt",
