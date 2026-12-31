@@ -16,7 +16,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { isAutoUpdaterAvailable, type UpdateStatus } from "@/lib/auto-updater";
+import {
+  isAutoUpdaterAvailable,
+  isMobileUpdateCheckAvailable,
+  type UpdateStatus,
+} from "@/lib/auto-updater";
 import { isMobileTauri } from "@/lib/platform";
 import {
   APP_FALLBACK_VERSION,
@@ -109,6 +113,8 @@ export function SettingsUpdatesPanel({
 
   const isDesktop = isAutoUpdaterAvailable();
   const isMobile = isMobileTauri();
+  const canCheckUpdates =
+    (isDesktop || isMobileUpdateCheckAvailable()) && Boolean(onCheckForUpdates);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -143,7 +149,7 @@ export function SettingsUpdatesPanel({
     <div className="flex flex-col divide-y divide-border/70">
       {/* Installed version & check action */}
       <div className="flex flex-col gap-3 pb-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-4">
           <div className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-heading text-base font-semibold tracking-[-0.015em] text-foreground tabular-nums">
@@ -176,13 +182,30 @@ export function SettingsUpdatesPanel({
               type="button"
               size="sm"
               onClick={onRestartAndUpdate}
-              className="h-8 gap-1.5 rounded-lg bg-brand-purple px-3.5 text-xs text-brand-purple-foreground hover:bg-brand-purple/90 pointer-coarse:min-h-10"
+              className="h-9 w-full gap-1.5 rounded-lg bg-brand-purple px-3.5 text-xs text-brand-purple-foreground hover:bg-brand-purple/90 sm:h-8 sm:w-auto pointer-coarse:min-h-10"
             >
               <PikaIcon icon={RefreshIcon} className="size-3.5" aria-hidden="true" />
               <span>Restart to update</span>
             </Button>
+          ) : isMobile && updateStatus?.phase === "available" && updateStatus.downloadUrl ? (
+            <Button
+              type="button"
+              size="sm"
+              render={
+                <a
+                  href={updateStatus.downloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`Download APK v${updateStatus.version}`}
+                />
+              }
+              className="h-9 w-full gap-1.5 rounded-lg bg-brand-purple px-3.5 text-xs text-brand-purple-foreground hover:bg-brand-purple/90 sm:h-8 sm:w-auto pointer-coarse:min-h-10"
+            >
+              <PikaIcon icon={DownloadBarDownIcon} className="size-3.5" aria-hidden="true" />
+              <span>Download APK (v{updateStatus.version})</span>
+            </Button>
           ) : (
-            isDesktop &&
+            canCheckUpdates &&
             onCheckForUpdates && (
               <Button
                 type="button"
@@ -190,7 +213,7 @@ export function SettingsUpdatesPanel({
                 variant="outline"
                 disabled={isBusy}
                 onClick={onCheckForUpdates}
-                className="h-8 gap-1.5 rounded-lg text-xs pointer-coarse:min-h-10"
+                className="h-9 w-full gap-1.5 rounded-lg text-xs sm:h-8 sm:w-auto pointer-coarse:min-h-10"
               >
                 <PikaIcon
                   icon={RefreshIcon}
@@ -229,26 +252,40 @@ export function SettingsUpdatesPanel({
             <span role="alert" className="text-destructive">
               {updateStatus.message}
             </span>
+          ) : updateStatus?.phase === "available" && isMobile ? (
+            <output className="inline-flex flex-wrap items-center gap-1.5 text-foreground/85">
+              <PikaIcon
+                icon={SparkleAi01Icon}
+                className="size-3.5 text-brand-purple"
+                aria-hidden="true"
+              />
+              <span>
+                v{updateStatus.version} is available. Tap <strong>Download APK</strong> above to
+                install it.
+              </span>
+            </output>
           ) : !isDesktop ? (
             <span className="text-xs text-muted-foreground">
               {isMobile
-                ? "Download new Android APKs or iOS builds from GitHub Releases above."
+                ? "Checks GitHub Releases for newer Android APK builds (auto-check runs with a 10s timeout)."
                 : "Automatic updates run inside the Threadboard desktop app."}
             </span>
           ) : null}
         </div>
 
-        {isDesktop && (
-          <div className="flex items-center justify-between gap-6 pt-1">
-            <div className="flex flex-col gap-0.5">
+        {(isDesktop || isMobile) && (
+          <div className="flex items-start justify-between gap-4 pt-1 sm:items-center sm:gap-6">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <Label
                 htmlFor="settings-auto-updates-page"
                 className="cursor-pointer text-[13px] font-medium text-foreground"
               >
-                Automatically download updates
+                {isMobile ? "Check for updates automatically" : "Automatically download updates"}
               </Label>
               <span className="text-xs text-muted-foreground">
-                Downloads signed releases in the background and saves notes before restart.
+                {isMobile
+                  ? "Checks GitHub Releases on launch with a 10-second timeout and notifies when a newer APK is out."
+                  : "Downloads signed releases in the background and saves notes before restart."}
               </span>
             </div>
             <Switch
@@ -308,6 +345,28 @@ export function SettingsUpdatesPanel({
                   Release notes are available on GitHub Releases.
                 </p>
               )
+            )}
+            {isMobile && updateStatus.phase === "available" && updateStatus.downloadUrl && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isBusy}
+                  onClick={onCheckForUpdates}
+                  className="h-9 text-xs sm:h-8 pointer-coarse:min-h-10"
+                >
+                  Re-check
+                </Button>
+                <a
+                  href={RELEASES_PAGE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-brand-purple hover:underline"
+                >
+                  View all releases
+                </a>
+              </div>
             )}
           </div>
         </div>

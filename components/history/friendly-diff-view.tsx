@@ -154,10 +154,7 @@ function renderFriendlyInline(text: string, tone: "normal" | "add" | "remove"): 
       );
     } else if (linkLabel !== undefined) {
       parts.push(
-        <span
-          key={`l-${keyIdx++}`}
-          className="underline decoration-border underline-offset-2"
-        >
+        <span key={`l-${keyIdx++}`} className="underline decoration-border underline-offset-2">
           {linkLabel.trim()}
         </span>,
       );
@@ -213,8 +210,9 @@ function renderFriendlyInline(text: string, tone: "normal" | "add" | "remove"): 
 function stripRawMarkdownChars(text: string): string {
   return text
     .replace(/^(#{1,6}\s+|>\s*\[![A-Z]+\]\s*|>\s?|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+\.\s+)/i, "")
-    .replace(/\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g, (_m, target: string, alias?: string) =>
-      (alias || target).trim(),
+    .replace(
+      /\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g,
+      (_m, target: string, alias?: string) => (alias || target).trim(),
     )
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
@@ -313,11 +311,7 @@ function VisualBlockLine({
           <div
             className={cn(
               "font-heading font-semibold tracking-tight",
-              parsed.level === 1
-                ? "text-lg"
-                : parsed.level === 2
-                  ? "text-base"
-                  : "text-[15px]",
+              parsed.level === 1 ? "text-lg" : parsed.level === 2 ? "text-base" : "text-[15px]",
             )}
           >
             {body}
@@ -356,7 +350,10 @@ function VisualBlockLine({
         )}
         {parsed.kind === "bullet" && (
           <div className="flex items-start gap-2">
-            <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-muted-foreground/65" />
+            <span
+              aria-hidden="true"
+              className="mt-2 size-1.5 shrink-0 rounded-full bg-muted-foreground/65"
+            />
             <span className="min-w-0 flex-1">{body}</span>
           </div>
         )}
@@ -432,7 +429,7 @@ export function FriendlyReadableDiff({ diff }: { diff: TextDiffResult }) {
   if (diff.hunks.length === 0) return <EmptyDiffState />;
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto bg-surface/35 px-4 py-6 sm:px-8">
+    <div className="min-h-0 flex-1 overflow-y-auto bg-surface/35 px-3 py-4 sm:px-8 sm:py-6">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
         {diff.hunks.map((hunk, hIdx) => (
           <React.Fragment key={`section-${hIdx}`}>
@@ -505,7 +502,7 @@ export function FriendlySideBySideDiff({
   const sections = pairHunkLines(diff.hunks);
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto bg-surface/35 px-4 py-6 sm:px-6">
+    <div className="min-h-0 flex-1 overflow-y-auto bg-surface/35 px-3 py-4 sm:px-6 sm:py-6">
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-4">
         {/* Column headers */}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -538,14 +535,14 @@ export function FriendlySideBySideDiff({
                   key={pair.key}
                   className="grid grid-cols-1 divide-y divide-border/40 md:grid-cols-2 md:divide-x md:divide-y-0"
                 >
-                  <div className="min-w-0">
+                  <div className={cn("min-w-0", !pair.left && "hidden md:block")}>
                     {pair.left ? (
                       <VisualBlockLine line={pair.left} mode="split-left" />
                     ) : (
                       <div className="h-full min-h-7 bg-surface/40" aria-hidden="true" />
                     )}
                   </div>
-                  <div className="min-w-0">
+                  <div className={cn("min-w-0", !pair.right && "hidden md:block")}>
                     {pair.right ? (
                       <VisualBlockLine line={pair.right} mode="split-right" />
                     ) : (
@@ -567,7 +564,7 @@ export function FriendlyRawDiff({ diff }: { diff: TextDiffResult }) {
   if (diff.hunks.length === 0) return <EmptyDiffState />;
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto bg-background px-4 py-4 font-mono text-xs leading-5">
+    <div className="min-h-0 flex-1 overflow-auto bg-background px-3 py-3 font-mono text-xs leading-5 sm:px-4 sm:py-4">
       <div className="mx-auto flex max-w-4xl flex-col gap-3">
         {diff.hunks.map((hunk, hIdx) => (
           <div key={`raw-${hIdx}`} className="overflow-hidden rounded-xl border border-border/80">

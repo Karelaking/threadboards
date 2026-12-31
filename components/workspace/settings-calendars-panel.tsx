@@ -178,7 +178,7 @@ export function SettingsCalendarsPanel() {
               without modifying your Markdown notes.
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex w-full shrink-0 items-center justify-between gap-3 sm:w-auto sm:justify-start">
             <NativeSelect
               aria-label="Sync interval"
               value={String(settings.intervalMinutes)}
@@ -186,7 +186,7 @@ export function SettingsCalendarsPanel() {
               onChange={(e) =>
                 updateExternalCalendarSyncPrefs({ intervalMinutes: Number(e.target.value) })
               }
-              className="h-8 w-36 text-xs"
+              className="h-9 min-w-0 flex-1 text-xs sm:h-8 sm:w-36 sm:flex-none"
             >
               {INTERVAL_OPTIONS.map((opt) => (
                 <NativeSelectOption key={opt.value} value={String(opt.value)}>
@@ -206,7 +206,7 @@ export function SettingsCalendarsPanel() {
       {/* Add External Calendar Form */}
       <form
         onSubmit={(e) => void handleConnect(e)}
-        className="space-y-4 rounded-xl border border-border bg-surface/40 p-4"
+        className="space-y-4 rounded-xl border border-border bg-surface/40 p-3.5 sm:p-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -302,8 +302,12 @@ export function SettingsCalendarsPanel() {
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Calendar color">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div
+            className="flex flex-wrap items-center gap-2 sm:gap-1.5"
+            role="radiogroup"
+            aria-label="Calendar color"
+          >
             {MODUS_CALENDAR_COLOR_OPTIONS.map((opt) => {
               const selected = colorInput === opt.value;
               return (
@@ -333,7 +337,7 @@ export function SettingsCalendarsPanel() {
             type="submit"
             size="sm"
             disabled={connecting}
-            className="h-8 gap-1.5 rounded-lg bg-brand-purple px-3.5 text-xs font-medium text-brand-purple-foreground hover:bg-brand-purple/90 pointer-coarse:min-h-10"
+            className="h-9 w-full gap-1.5 rounded-lg bg-brand-purple px-3.5 text-xs font-medium text-brand-purple-foreground hover:bg-brand-purple/90 sm:h-8 sm:w-auto pointer-coarse:min-h-10"
           >
             <PikaIcon
               icon={connecting ? RefreshIcon : PlusIcon}

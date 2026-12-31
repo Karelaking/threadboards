@@ -27,7 +27,8 @@ export function UpdateBanner({
   onDismiss,
   onOpenReleaseNotes,
 }: UpdateBannerProps) {
-  if (status.phase !== "downloading" && status.phase !== "ready") {
+  const isMobileAvailable = status.phase === "available" && Boolean(status.downloadUrl);
+  if (status.phase !== "downloading" && status.phase !== "ready" && !isMobileAvailable) {
     return null;
   }
 
@@ -39,7 +40,7 @@ export function UpdateBanner({
 
   return (
     <aside
-      aria-label="Desktop update"
+      aria-label="App update"
       aria-live="polite"
       className="fixed right-4 bottom-4 z-50 w-[min(22rem,calc(100vw-2rem))] rounded-xl bg-popover p-3.5 text-popover-foreground shadow-lg animate-in fade-in-0 slide-in-from-bottom-2 duration-200 motion-reduce:animate-none"
     >
@@ -50,7 +51,11 @@ export function UpdateBanner({
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[13px] font-medium leading-tight tracking-[-0.01em] text-foreground">
-                {isDownloading ? "Downloading update" : "Update ready to install"}
+                {isDownloading
+                  ? "Downloading update"
+                  : isMobileAvailable
+                    ? "New update available"
+                    : "Update ready to install"}
               </p>
               <p className="mt-0.5 text-[11px] leading-tight text-muted-foreground tabular-nums">
                 Threadboard v{status.version}
@@ -77,6 +82,10 @@ export function UpdateBanner({
                 Continues in the background while you write.
               </p>
             </div>
+          ) : isMobileAvailable ? (
+            <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+              Download the latest APK to update this device.
+            </p>
           ) : (
             <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
               Your open edits save automatically before restarting.
@@ -119,24 +128,40 @@ export function UpdateBanner({
             >
               Later
             </Button>
-            <Button
-              type="button"
-              size="xs"
-              disabled={installing}
-              onClick={onRestartAndUpdate}
-              className="h-7 shrink-0 gap-1.5 rounded-md bg-brand-purple px-3 text-[11px] font-medium text-brand-purple-foreground hover:bg-brand-purple/90 pointer-coarse:min-h-10"
-            >
-              <PikaIcon
-                icon={RefreshIcon}
-                className={
-                  installing
-                    ? "size-3 animate-spin motion-reduce:animate-none"
-                    : "size-3"
+            {isMobileAvailable && status.phase === "available" && status.downloadUrl ? (
+              <Button
+                type="button"
+                size="xs"
+                render={
+                  <a
+                    href={status.downloadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Download Threadboard APK v${status.version}`}
+                  />
                 }
-                aria-hidden="true"
-              />
-              {installing ? "Restarting…" : "Restart & update"}
-            </Button>
+                className="h-7 shrink-0 gap-1.5 rounded-md bg-brand-purple px-3 text-[11px] font-medium text-brand-purple-foreground hover:bg-brand-purple/90 pointer-coarse:min-h-10"
+              >
+                Download APK
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="xs"
+                disabled={installing}
+                onClick={onRestartAndUpdate}
+                className="h-7 shrink-0 gap-1.5 rounded-md bg-brand-purple px-3 text-[11px] font-medium text-brand-purple-foreground hover:bg-brand-purple/90 pointer-coarse:min-h-10"
+              >
+                <PikaIcon
+                  icon={RefreshIcon}
+                  className={
+                    installing ? "size-3 animate-spin motion-reduce:animate-none" : "size-3"
+                  }
+                  aria-hidden="true"
+                />
+                {installing ? "Restarting…" : "Restart & update"}
+              </Button>
+            )}
           </div>
         </div>
       )}

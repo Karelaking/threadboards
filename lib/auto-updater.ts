@@ -24,10 +24,30 @@ export type UpdateStatus =
   | { phase: "idle" }
   | { phase: "checking" }
   | { phase: "up-to-date" }
-  | { phase: "available"; version: string; notes?: string }
+  | { phase: "available"; version: string; notes?: string; downloadUrl?: string; apkName?: string }
   | { phase: "downloading"; version: string; progress: number | null }
   | { phase: "ready"; version: string; notes?: string }
   | { phase: "error"; message: string };
+
+export interface MobileReleaseUpdate {
+  tag: string;
+  version: string;
+  notes?: string;
+  publishedAt?: string;
+  htmlUrl: string;
+  apkUrl?: string;
+  apkName?: string;
+}
+
+interface NativeLatestReleasePayload {
+  tag: string;
+  version: string;
+  notes?: string | null;
+  published_at?: string | null;
+  html_url: string;
+  apk_url?: string | null;
+  apk_name?: string | null;
+}
 
 export interface PendingDesktopUpdate {
   version: string;
@@ -40,6 +60,60 @@ export interface PendingDesktopUpdate {
 export function isAutoUpdaterAvailable(): boolean {
   // Desktop-only plugin: Android & iOS cannot self-update binaries via tauri-plugin-updater.
   return isTauriRuntime() && !isMobileTauri();
+}
+
+export function isMobileUpdateCheckAvailable(): boolean {
+  return isMobileTauri();
+}
+
+function parseSemverParts(raw: string): [number, number, number] | null {
+  const m = raw
+    .trim()
+    .replace(/^v/i, "")
+    .match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+export function isNewerSemver(candidate: string, current: string): boolean {
+  const a = parseSemverParts(candidate);
+  const b = parseSemverParts(current);
+  if (!a || !b) return candidate.trim() !== current.trim();
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) return a[i] > b[i];
+  }
+  return false;
+}
+
+/**
+ * Checks GitHub Releases for a newer Android/mobile release via the native Rust command
+ * (hard 10-second timeout, zero CORS/CSP issues). Returns null if already up to date.
+ */
+export async function checkForMobileRelease(
+  currentVersion: string,
+): Promise<MobileReleaseUpdate | null> {
+  if (!isMobileTauri()) return null;
+
+  const { invoke } = await import("@tauri-apps/api/core");
+  const payload = await withTimeout(
+    invoke<NativeLatestReleasePayload>("check_latest_mobile_release"),
+    UPDATE_CHECK_TIMEOUT_MS + 2_000,
+    "Update check timed out. Check your internet connection and try again.",
+  );
+
+  if (!isNewerSemver(payload.version, currentVersion)) {
+    return null;
+  }
+
+  return {
+    tag: payload.tag,
+    version: payload.version,
+    notes: payload.notes ?? undefined,
+    publishedAt: payload.published_at ?? undefined,
+    htmlUrl: payload.html_url,
+    apkUrl: payload.apk_url ?? undefined,
+    apkName: payload.apk_name ?? undefined,
+  };
 }
 
 function formatUpdaterError(err: unknown): string {

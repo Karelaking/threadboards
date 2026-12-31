@@ -348,7 +348,7 @@ export function SettingsDeviceSyncPanel({
   return (
     <div className="flex min-w-0 flex-col gap-5 py-4">
       {/* Status & actions strip */}
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-surface/40 px-3.5 py-3 text-xs">
+      <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/80 bg-surface/40 px-3.5 py-3 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Badge variant={syncState.status === "running" ? "secondary" : "outline"}>
             {syncState.status === "running" ? "LAN active" : "Starting…"}
@@ -359,7 +359,7 @@ export function SettingsDeviceSyncPanel({
             <span className="text-[11px] text-muted-foreground">Pair via QR, PIN, or code</span>
           ) : null}
           {syncState.listen_addr && (
-            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+            <span className="break-all font-mono text-[11px] text-muted-foreground tabular-nums">
               {syncState.listen_addr}
             </span>
           )}
@@ -376,7 +376,7 @@ export function SettingsDeviceSyncPanel({
           size="sm"
           disabled={busy || syncState.status !== "running"}
           onClick={() => void handleSyncNow()}
-          className="h-8 gap-1.5 text-xs pointer-coarse:min-h-10"
+          className="h-9 w-full gap-1.5 text-xs sm:h-8 sm:w-auto pointer-coarse:min-h-10"
         >
           <PikaIcon icon={RefreshIcon} className="size-3.5" aria-hidden="true" />
           <span>Sync now</span>
@@ -519,7 +519,7 @@ export function SettingsDeviceSyncPanel({
       {/* Always-visible pairing hub: Host QR/PIN + Join/Scan QR */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Host: Show QR code & 6-digit PIN */}
-        <section className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-surface/40 p-4">
+        <section className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-surface/40 p-3.5 sm:p-4">
           <div className="space-y-0.5">
             <h3 className="text-[13px] font-semibold text-foreground">Pair a new device</h3>
             <p className="text-xs leading-relaxed text-muted-foreground">
@@ -565,13 +565,13 @@ export function SettingsDeviceSyncPanel({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-2">
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-center">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => void handleCopy("pin", activePairing.pin)}
-                  className="h-8 text-xs pointer-coarse:min-h-10"
+                  className="h-9 text-xs sm:h-8 pointer-coarse:min-h-10"
                 >
                   {copiedKey === "pin" ? "Copied PIN" : "Copy PIN"}
                 </Button>
@@ -580,7 +580,7 @@ export function SettingsDeviceSyncPanel({
                   variant="outline"
                   size="sm"
                   onClick={() => void handleCopy("code", activePairing.qr_payload)}
-                  className="h-8 text-xs pointer-coarse:min-h-10"
+                  className="h-9 text-xs sm:h-8 pointer-coarse:min-h-10"
                 >
                   {copiedKey === "code" ? "Copied code" : "Copy code"}
                 </Button>
@@ -590,7 +590,7 @@ export function SettingsDeviceSyncPanel({
                   size="sm"
                   disabled={pairingBusy}
                   onClick={() => void generatePairing()}
-                  className="h-8 text-xs pointer-coarse:min-h-10"
+                  className="col-span-2 h-9 text-xs sm:col-span-1 sm:h-8 pointer-coarse:min-h-10"
                 >
                   New code
                 </Button>
@@ -618,7 +618,7 @@ export function SettingsDeviceSyncPanel({
         </section>
 
         {/* Join: Scan QR code, enter address + PIN, or paste TB2: code */}
-        <section className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-surface/40 p-4">
+        <section className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-surface/40 p-3.5 sm:p-4">
           <div className="space-y-0.5">
             <h3 className="text-[13px] font-semibold text-foreground">
               {selectedPeer ? `Pair with ${selectedPeer.device_name}` : "Join another device"}
@@ -719,7 +719,7 @@ export function SettingsDeviceSyncPanel({
                   placeholder="Or paste TB2:... pairing code"
                   autoComplete="off"
                   spellCheck={false}
-                  className="h-9 flex-1 font-mono text-[11px] pointer-coarse:min-h-10"
+                  className="h-9 min-w-0 flex-1 font-mono text-[11px] pointer-coarse:min-h-10"
                 />
                 <Button
                   type="submit"

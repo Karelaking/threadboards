@@ -71,7 +71,11 @@ function groupItems(rawSubjects) {
 }
 
 function runGit(args) {
-  return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  return execFileSync("git", args, {
+    cwd: ROOT,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
 }
 
 function buildFromGit(currentVersion) {
@@ -167,7 +171,9 @@ function buildFromChangelogMd() {
       current.groups.push(currentGroup);
       continue;
     }
-    const itemMatch = line.match(/^[-*]\s+(?:\*\*([^:*]+):\*\*\s*)?(?:\[\*\*breaking\*\*\]\s*)?(.+)$/i);
+    const itemMatch = line.match(
+      /^[-*]\s+(?:\*\*([^:*]+):\*\*\s*)?(?:\[\*\*breaking\*\*\]\s*)?(.+)$/i,
+    );
     if (itemMatch && current && currentGroup) {
       currentGroup.items.push({
         ...(itemMatch[1] ? { scope: itemMatch[1].trim() } : {}),
@@ -180,9 +186,42 @@ function buildFromChangelogMd() {
   return releases;
 }
 
+function isShallowRepo() {
+  try {
+    return runGit(["rev-parse", "--is-shallow-repository"]).trim() === "true";
+  } catch {
+    return false;
+  }
+}
+
+function readExistingChangelog() {
+  if (!fs.existsSync(OUT_PATH)) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(OUT_PATH, "utf8"));
+    return Array.isArray(parsed?.releases) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 function main() {
   const pkg = JSON.parse(fs.readFileSync(PKG_PATH, "utf8"));
   const currentVersion = String(pkg.version || "0.0.0");
+
+  // On shallow CI checkouts, keep the committed generated-changelog.json instead of overwriting
+  // it with empty git ranges or stale fallback entries.
+  const existing = readExistingChangelog();
+  if (
+    isShallowRepo() &&
+    existing &&
+    existing.currentVersion === currentVersion &&
+    existing.releases.some((r) => r.version === currentVersion && r.groups?.length > 0)
+  ) {
+    console.log(
+      `Kept existing ${path.relative(ROOT, OUT_PATH)} (shallow repo, current v${currentVersion})`,
+    );
+    return;
+  }
 
   let releases = null;
   try {
@@ -193,6 +232,9 @@ function main() {
   if (!releases || releases.length === 0) {
     releases = buildFromChangelogMd();
   }
+  if ((!releases || releases.length === 0) && existing?.releases?.length) {
+    releases = existing.releases;
+  }
 
   const payload = {
     generatedAt: new Date().toISOString(),
@@ -200,7 +242,9 @@ function main() {
     releases,
   };
   fs.writeFileSync(OUT_PATH, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
-  console.log(`Generated ${path.relative(ROOT, OUT_PATH)} (${releases.length} releases, current v${currentVersion})`);
+  console.log(
+    `Generated ${path.relative(ROOT, OUT_PATH)} (${releases.length} releases, current v${currentVersion})`,
+  );
 }
 
 main();

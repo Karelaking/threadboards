@@ -93,12 +93,15 @@ import { VaultWorkspaceSkeleton } from "@/components/workspace/vault-skeleton";
 import { loadExternalCalendarSettings, syncAllExternalCalendars } from "@/lib/external-calendars";
 import {
   downloadLatestUpdateSilently,
+  checkForMobileRelease,
   formatUpdaterError,
   installAndRelaunchUpdate,
   isAutoUpdaterAvailable,
+  isMobileUpdateCheckAvailable,
   type PendingDesktopUpdate,
   type UpdateStatus,
 } from "@/lib/auto-updater";
+import { getDesktopAppVersion } from "@/lib/release-changelog";
 
 // Code-split heavy route views so opening /home or a note never downloads Excalidraw, Force Graph, or Calendar.
 const BlockEditor = dynamic(
@@ -751,8 +754,29 @@ export function VaultWorkspace({
   }, [mirrorVaultRootForP2p]);
 
   const handleCheckForUpdates = React.useCallback(async () => {
-    if (!isAutoUpdaterAvailable()) return;
     setUpdateBannerDismissed(false);
+    if (isMobileUpdateCheckAvailable()) {
+      setUpdateStatus({ phase: "checking" });
+      try {
+        const currentVersion = await getDesktopAppVersion();
+        const release = await checkForMobileRelease(currentVersion);
+        if (!release) {
+          setUpdateStatus({ phase: "up-to-date" });
+          return;
+        }
+        setUpdateStatus({
+          phase: "available",
+          version: release.version,
+          notes: release.notes,
+          downloadUrl: release.apkUrl ?? release.htmlUrl,
+          apkName: release.apkName,
+        });
+      } catch (err) {
+        setUpdateStatus({ phase: "error", message: formatUpdaterError(err) });
+      }
+      return;
+    }
+    if (!isAutoUpdaterAvailable()) return;
     try {
       const downloaded = await downloadLatestUpdateSilently(setUpdateStatus);
       if (downloaded) {
@@ -787,10 +811,26 @@ export function VaultWorkspace({
   }, [flushPendingSave, updateInstalling]);
 
   React.useEffect(() => {
-    if (!isAutoUpdaterAvailable() || !globalConfig.autoCheckUpdates) return;
+    const canAutoCheck = isAutoUpdaterAvailable() || isMobileUpdateCheckAvailable();
+    if (!canAutoCheck || !globalConfig.autoCheckUpdates) return;
     let cancelled = false;
     const runSilentCheck = async () => {
       try {
+        if (isMobileUpdateCheckAvailable()) {
+          const currentVersion = await getDesktopAppVersion();
+          const release = await checkForMobileRelease(currentVersion);
+          if (!cancelled && release) {
+            setUpdateStatus({
+              phase: "available",
+              version: release.version,
+              notes: release.notes,
+              downloadUrl: release.apkUrl ?? release.htmlUrl,
+              apkName: release.apkName,
+            });
+            setUpdateBannerDismissed(false);
+          }
+          return;
+        }
         const downloaded = await downloadLatestUpdateSilently((next) => {
           if (!cancelled) setUpdateStatus(next);
         });

@@ -63,6 +63,7 @@ pub fn run() {
             tvcs_commands::vault_stat_native,
             tvcs_commands::vault_read_bytes_native,
             tvcs_commands::vault_write_bytes_native,
+            tvcs_commands::check_latest_mobile_release,
             banner_cache::banner_cache_get,
             banner_cache::banner_cache_put,
             banner_cache::banner_cache_delete,

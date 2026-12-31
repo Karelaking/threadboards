@@ -135,7 +135,7 @@ function SettingRow({
           {description}
         </p>
       </div>
-      <div className="shrink-0">{control}</div>
+      <div className="w-full shrink-0 sm:w-auto">{control}</div>
     </div>
   );
 }
@@ -152,9 +152,9 @@ function SegmentedControl<T extends string | number>({
   onChange: (next: T) => void;
 }) {
   return (
-    <fieldset className="flex items-center gap-0">
+    <fieldset className="flex w-full items-center gap-0 sm:w-auto">
       <legend className="sr-only">{legend}</legend>
-      <div className="inline-flex items-center gap-0.5 rounded-lg bg-surface p-1">
+      <div className="flex w-full items-center gap-0.5 rounded-lg bg-surface p-1 sm:inline-flex sm:w-auto">
         {options.map((opt) => {
           const active = value === opt.value;
           return (
@@ -164,7 +164,7 @@ function SegmentedControl<T extends string | number>({
               aria-pressed={active}
               onClick={() => onChange(opt.value)}
               className={cn(
-                "min-h-7 cursor-pointer rounded-md px-3 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple motion-reduce:transition-none pointer-coarse:min-h-10",
+                "flex min-h-9 flex-1 cursor-pointer items-center justify-center rounded-md px-3 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple motion-reduce:transition-none sm:min-h-7 sm:flex-none pointer-coarse:min-h-10",
                 active
                   ? "bg-background text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground",
@@ -345,21 +345,21 @@ export function VaultSettingsView({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-5 py-6 sm:px-8 sm:py-7">
+    <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-5 px-4 py-4 sm:gap-6 sm:px-8 sm:py-7">
       {/* Minimal header — single title level, zero duplicate breadcrumbs */}
-      <header className="flex items-center justify-between gap-3">
+      <header className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <Button
             type="button"
             variant="ghost"
             size="sm"
             onClick={onBack}
-            className="h-8 gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:text-foreground pointer-coarse:min-h-10"
+            className="h-9 gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:text-foreground sm:h-8 pointer-coarse:min-h-10"
           >
             <PikaIcon icon={ArrowLeftIcon} className="size-3.5" aria-hidden="true" />
             <span>Back</span>
           </Button>
-          <span className="h-4 w-px bg-border" aria-hidden="true" />
+          <span className="h-4 w-px shrink-0 bg-border" aria-hidden="true" />
           <h1 className="truncate font-heading text-lg font-semibold tracking-[-0.02em] text-foreground">
             Settings
           </h1>
@@ -368,22 +368,24 @@ export function VaultSettingsView({
           </span>
         </div>
 
-        <div className="min-h-5 shrink-0 text-right text-xs">
-          {error ? (
-            <span role="alert" className="text-destructive">
-              {error}
-            </span>
-          ) : statusMessage ? (
-            <output className="text-brand-purple">{statusMessage}</output>
-          ) : null}
-        </div>
+        {(error || statusMessage) && (
+          <div className="min-h-5 shrink-0 text-left text-xs sm:text-right">
+            {error ? (
+              <span role="alert" className="wrap-break-word text-destructive">
+                {error}
+              </span>
+            ) : (
+              <output className="wrap-break-word text-brand-purple">{statusMessage}</output>
+            )}
+          </div>
+        )}
       </header>
 
-      <div className="flex flex-col gap-5 md:flex-row md:items-start md:gap-8">
-        {/* Category navigation rail — clean tint, no ghost border+shadow */}
+      <div className="flex min-w-0 flex-col gap-5 md:flex-row md:items-start md:gap-8">
+        {/* Category navigation rail — edge-to-edge snap strip on mobile, sticky vertical rail on md+ */}
         <nav
           aria-label="Settings categories"
-          className="flex gap-1 overflow-x-auto border-b border-border/70 pb-3 md:sticky md:top-6 md:w-52 md:shrink-0 md:flex-col md:overflow-visible md:border-b-0 md:pb-0"
+          className="-mx-4 flex snap-x snap-mandatory gap-1 overflow-x-auto scroll-px-4 border-b border-border/70 px-4 pb-3 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:sticky md:top-6 md:mx-0 md:w-52 md:shrink-0 md:flex-col md:overflow-visible md:border-b-0 md:px-0 md:pb-0"
         >
           {SETTINGS_SECTIONS.map((item) => {
             const active = section === item.id;
@@ -398,7 +400,7 @@ export function VaultSettingsView({
                   setStatusMessage(null);
                 }}
                 className={cn(
-                  "flex h-9 shrink-0 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple motion-reduce:transition-none md:w-full pointer-coarse:min-h-10",
+                  "flex h-9 shrink-0 snap-start cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-[13px] whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple motion-reduce:transition-none md:w-full md:gap-2.5 md:px-2.5 pointer-coarse:min-h-10",
                   active
                     ? "bg-surface font-medium text-foreground"
                     : "text-muted-foreground hover:bg-surface/55 hover:text-foreground",
@@ -493,7 +495,7 @@ export function VaultSettingsView({
                     />
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <div className="flex flex-col gap-2.5 pt-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                   <span className="text-[11px] text-muted-foreground">
                     Saved in <code className="font-mono">{CONFIG_DISPLAY_PATH}</code> inside this
                     vault.
@@ -503,7 +505,7 @@ export function VaultSettingsView({
                     size="sm"
                     disabled={isSubmitting || !identityDirty}
                     className={cn(
-                      "h-8 rounded-lg px-3.5 text-xs pointer-coarse:min-h-10",
+                      "h-9 w-full rounded-lg px-3.5 text-xs sm:h-8 sm:w-auto pointer-coarse:min-h-10",
                       identityDirty &&
                         "bg-brand-purple text-brand-purple-foreground hover:bg-brand-purple/90",
                     )}
@@ -558,14 +560,14 @@ export function VaultSettingsView({
                       : "Matches this vault's saved defaults."}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
                     disabled={isSubmitting}
                     onClick={() => void handleSaveAsDefaults()}
-                    className="h-8 text-xs pointer-coarse:min-h-10"
+                    className="h-9 text-xs sm:h-8 pointer-coarse:min-h-10"
                   >
                     Save as defaults
                   </Button>
@@ -575,7 +577,7 @@ export function VaultSettingsView({
                     variant="outline"
                     disabled={isSubmitting || overrideCount === 0}
                     onClick={() => void handleReset()}
-                    className="h-8 text-xs pointer-coarse:min-h-10"
+                    className="h-9 text-xs sm:h-8 pointer-coarse:min-h-10"
                   >
                     Revert overrides
                   </Button>
@@ -585,7 +587,7 @@ export function VaultSettingsView({
                     variant="ghost"
                     disabled={isSubmitting}
                     onClick={() => void handleRestoreFactory()}
-                    className="h-8 text-xs text-muted-foreground hover:text-foreground pointer-coarse:min-h-10"
+                    className="col-span-2 h-9 text-xs text-muted-foreground hover:text-foreground sm:col-span-1 sm:h-8 pointer-coarse:min-h-10"
                   >
                     Factory reset
                   </Button>
@@ -780,7 +782,7 @@ export function VaultSettingsView({
                       if (onOpenDeviceSync) onOpenDeviceSync();
                       setSection("sync");
                     }}
-                    className="h-8 gap-1.5 text-xs pointer-coarse:min-h-10"
+                    className="h-9 w-full gap-1.5 text-xs sm:h-8 sm:w-auto pointer-coarse:min-h-10"
                   >
                     {p2pConnectedCount > 0 && (
                       <span className="size-1.5 rounded-full bg-brand-purple" aria-hidden="true" />
@@ -814,13 +816,13 @@ export function VaultSettingsView({
                   </>
                 }
                 control={
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                     {vaultState.syncSource === "browser-cache" && (
                       <Button
                         type="button"
                         size="sm"
                         onClick={onSyncDisk}
-                        className="h-8 rounded-lg bg-brand-purple px-3 text-xs text-brand-purple-foreground hover:bg-brand-purple/90 pointer-coarse:min-h-10"
+                        className="h-9 w-full rounded-lg bg-brand-purple px-3 text-xs text-brand-purple-foreground hover:bg-brand-purple/90 sm:h-8 sm:w-auto pointer-coarse:min-h-10"
                       >
                         Authorize &amp; sync
                       </Button>
@@ -831,7 +833,7 @@ export function VaultSettingsView({
                       variant="outline"
                       disabled={isSubmitting || originPersisted === true}
                       onClick={() => void handleEnableOriginPersistence()}
-                      className="h-8 text-xs pointer-coarse:min-h-10"
+                      className="h-9 w-full text-xs sm:h-8 sm:w-auto pointer-coarse:min-h-10"
                     >
                       {originPersisted ? "Persisted" : "Persist storage"}
                     </Button>
@@ -851,7 +853,7 @@ export function VaultSettingsView({
                       resetOnboardingState();
                       onOpenOnboarding();
                     }}
-                    className="h-8 text-xs pointer-coarse:min-h-10"
+                    className="h-9 w-full text-xs sm:h-8 sm:w-auto pointer-coarse:min-h-10"
                   >
                     Open setup
                   </Button>
