@@ -156,9 +156,7 @@ export function LinkedPagePeekContent({
 
   const hasCoverBanner = Boolean(
     coverDisplay &&
-      (coverDisplay.kind === "gradient" ||
-        coverDisplay.kind === "solid" ||
-        isDirectRenderableImageUrl(coverDisplay.source)),
+      (coverDisplay.kind === "image" ? isDirectRenderableImageUrl(coverDisplay.source) : true),
   );
 
   const miniBlocks = React.useMemo(
@@ -208,7 +206,7 @@ export function LinkedPagePeekContent({
               loading="lazy"
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/15 to-transparent" />
+          <div className="absolute inset-0 bg-linear-to-t from-black/15 to-transparent" />
         </div>
       ) : isCanvas ? (
         <div
@@ -322,7 +320,7 @@ export function LinkedPagePeekContent({
                     <div key={idx} className="flex items-start gap-2 text-xs leading-snug">
                       <span
                         className={cn(
-                          "mt-[3px] flex size-3 shrink-0 items-center justify-center rounded-[3px] border",
+                          "mt-0.75 flex size-3 shrink-0 items-center justify-center rounded-[3px] border",
                           block.done
                             ? "border-brand-purple bg-brand-purple"
                             : "border-muted-foreground/45 bg-background",
@@ -346,7 +344,7 @@ export function LinkedPagePeekContent({
                   return (
                     <div key={idx} className="flex items-start gap-2 text-xs leading-snug text-muted-foreground">
                       <span
-                        className="mt-[6px] size-1 shrink-0 rounded-full bg-muted-foreground/55"
+                        className="mt-1.5 size-1 shrink-0 rounded-full bg-muted-foreground/55"
                         aria-hidden="true"
                       />
                       <span className="line-clamp-1 min-w-0 flex-1">{block.text}</span>
