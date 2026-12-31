@@ -5,6 +5,8 @@ import { DocsBody, DocsDescription, DocsPage, DocsTitle } from "fumadocs-ui/layo
 
 import { source } from "@/lib/source";
 
+export const instant = false;
+
 export default async function DocsRoutePage(props: {
   params: Promise<{ slug?: string[] }>;
 }) {
