@@ -842,86 +842,96 @@ pub struct LatestReleaseInfo {
 /// Used on Android/mobile where `tauri-plugin-updater` cannot self-install APKs.
 #[tauri::command]
 pub async fn check_latest_mobile_release() -> Result<LatestReleaseInfo, String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .user_agent("Threadboard-App")
-        .build()
-        .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
-
-    let resp = client
-        .get("https://api.github.com/repos/Karelaking/threadboards/releases/latest")
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .map_err(|e| {
-            if e.is_timeout() {
-                "Update check timed out. Check your internet connection and try again.".to_string()
-            } else {
-                format!("Couldn't reach GitHub Releases: {e}")
-            }
-        })?;
-
-    if !resp.status().is_success() {
-        return Err(format!(
-            "GitHub Releases returned HTTP {}. Please try again shortly.",
-            resp.status().as_u16()
-        ));
+    // Guard Android: reqwest 0.13 enables `rustls-platform-verifier`, which panics/aborts on
+    // Android unless initialized via JNI. Mobile clients fetch GitHub Releases via WebView fetch().
+    #[cfg(target_os = "android")]
+    {
+        return Err("Use WebView update check on Android.".to_string());
     }
+    #[cfg(not(target_os = "android"))]
+    {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .user_agent("Threadboard-App")
+            .build()
+            .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
 
-    let json: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("Invalid release response: {e}"))?;
+        let resp = client
+            .get("https://api.github.com/repos/Karelaking/threadboards/releases/latest")
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await
+            .map_err(|e| {
+                if e.is_timeout() {
+                    "Update check timed out. Check your internet connection and try again."
+                        .to_string()
+                } else {
+                    format!("Couldn't reach GitHub Releases: {e}")
+                }
+            })?;
 
-    let tag = json
-        .get("tag_name")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if tag.is_empty() {
-        return Err("No published release tag found.".to_string());
-    }
-    let version = tag.trim_start_matches(['v', 'V']).to_string();
-    let notes = json
-        .get("body")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .filter(|s| !s.trim().is_empty());
-    let published_at = json
-        .get("published_at")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-    let html_url = json
-        .get("html_url")
-        .and_then(|v| v.as_str())
-        .unwrap_or("https://github.com/Karelaking/threadboards/releases/latest")
-        .to_string();
+        if !resp.status().is_success() {
+            return Err(format!(
+                "GitHub Releases returned HTTP {}. Please try again shortly.",
+                resp.status().as_u16()
+            ));
+        }
 
-    let mut apk_url: Option<String> = None;
-    let mut apk_name: Option<String> = None;
-    if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
-        for asset in assets {
-            let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let url = asset
-                .get("browser_download_url")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            if name.to_ascii_lowercase().ends_with(".apk") && url.starts_with("https://") {
-                apk_url = Some(url.to_string());
-                apk_name = Some(name.to_string());
-                break;
+        let json: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Invalid release response: {e}"))?;
+
+        let tag = json
+            .get("tag_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if tag.is_empty() {
+            return Err("No published release tag found.".to_string());
+        }
+        let version = tag.trim_start_matches(['v', 'V']).to_string();
+        let notes = json
+            .get("body")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .filter(|s| !s.trim().is_empty());
+        let published_at = json
+            .get("published_at")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+        let html_url = json
+            .get("html_url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("https://github.com/Karelaking/threadboards/releases/latest")
+            .to_string();
+
+        let mut apk_url: Option<String> = None;
+        let mut apk_name: Option<String> = None;
+        if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
+            for asset in assets {
+                let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                let url = asset
+                    .get("browser_download_url")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if name.to_ascii_lowercase().ends_with(".apk") && url.starts_with("https://") {
+                    apk_url = Some(url.to_string());
+                    apk_name = Some(name.to_string());
+                    break;
+                }
             }
         }
-    }
 
-    Ok(LatestReleaseInfo {
-        tag,
-        version,
-        notes,
-        published_at,
-        html_url,
-        apk_url,
-        apk_name,
-    })
+        Ok(LatestReleaseInfo {
+            tag,
+            version,
+            notes,
+            published_at,
+            html_url,
+            apk_url,
+            apk_name,
+        })
+    }
 }

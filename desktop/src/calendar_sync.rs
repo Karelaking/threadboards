@@ -1,3 +1,5 @@
+#![cfg_attr(target_os = "android", allow(dead_code, unused_imports))]
+
 use std::net::IpAddr;
 use std::time::Duration;
 
@@ -87,6 +89,15 @@ fn validate_url_host(raw: &str) -> Result<(), String> {
 /// restrictions for Google Calendar, Apple iCloud Calendar, Outlook, and other providers.
 #[tauri::command]
 pub async fn fetch_ical_feed(url: String) -> Result<String, String> {
+    // Guard Android: reqwest 0.13 uses `rustls-platform-verifier`, which panics/aborts on
+    // Android without JNI verifier initialization.
+    #[cfg(target_os = "android")]
+    {
+        let _ = url;
+        return Err("External .ics calendar sync is not yet supported on Android.".into());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
     let normalized = normalize_feed_url(&url)?;
     validate_url_host(&normalized)?;
 
@@ -151,4 +162,5 @@ pub async fn fetch_ical_feed(url: String) -> Result<String, String> {
     }
 
     Ok(text)
+    }
 }

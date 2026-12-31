@@ -39,16 +39,6 @@ export interface MobileReleaseUpdate {
   apkName?: string;
 }
 
-interface NativeLatestReleasePayload {
-  tag: string;
-  version: string;
-  notes?: string | null;
-  published_at?: string | null;
-  html_url: string;
-  apk_url?: string | null;
-  apk_name?: string | null;
-}
-
 export interface PendingDesktopUpdate {
   version: string;
   notes?: string;
@@ -86,34 +76,80 @@ export function isNewerSemver(candidate: string, current: string): boolean {
 }
 
 /**
- * Checks GitHub Releases for a newer Android/mobile release via the native Rust command
- * (hard 10-second timeout, zero CORS/CSP issues). Returns null if already up to date.
+ * Checks GitHub Releases for a newer Android/mobile release using the WebView's native HTTPS
+ * stack (Android's system TLS store, hard 10-second AbortController timeout). Avoids invoking
+ * Rust's `reqwest`/`rustls-platform-verifier`, which aborts on Android without JNI verifier init.
  */
 export async function checkForMobileRelease(
   currentVersion: string,
 ): Promise<MobileReleaseUpdate | null> {
   if (!isMobileTauri()) return null;
 
-  const { invoke } = await import("@tauri-apps/api/core");
-  const payload = await withTimeout(
-    invoke<NativeLatestReleasePayload>("check_latest_mobile_release"),
-    UPDATE_CHECK_TIMEOUT_MS + 2_000,
-    "Update check timed out. Check your internet connection and try again.",
-  );
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), UPDATE_CHECK_TIMEOUT_MS);
+  try {
+    const resp = await fetch(
+      "https://api.github.com/repos/Karelaking/threadboards/releases/latest",
+      {
+        headers: { Accept: "application/vnd.github+json" },
+        signal: controller.signal,
+        cache: "no-store",
+      },
+    );
+    if (!resp.ok) {
+      throw new Error(`GitHub Releases returned HTTP ${resp.status}. Please try again shortly.`);
+    }
+    const json = (await resp.json()) as {
+      tag_name?: unknown;
+      body?: unknown;
+      published_at?: unknown;
+      html_url?: unknown;
+      assets?: Array<{ name?: unknown; browser_download_url?: unknown }>;
+    };
+    const tag = typeof json.tag_name === "string" ? json.tag_name.trim() : "";
+    if (!tag) {
+      throw new Error("No published release tag found.");
+    }
+    const version = tag.replace(/^v/i, "");
+    if (!isNewerSemver(version, currentVersion)) {
+      return null;
+    }
 
-  if (!isNewerSemver(payload.version, currentVersion)) {
-    return null;
+    let apkUrl: string | undefined;
+    let apkName: string | undefined;
+    if (Array.isArray(json.assets)) {
+      for (const asset of json.assets) {
+        const name = typeof asset.name === "string" ? asset.name : "";
+        const url =
+          typeof asset.browser_download_url === "string" ? asset.browser_download_url : "";
+        if (name.toLowerCase().endsWith(".apk") && url.startsWith("https://")) {
+          apkUrl = url;
+          apkName = name;
+          break;
+        }
+      }
+    }
+
+    return {
+      tag,
+      version,
+      notes: typeof json.body === "string" && json.body.trim() ? json.body : undefined,
+      publishedAt: typeof json.published_at === "string" ? json.published_at : undefined,
+      htmlUrl:
+        typeof json.html_url === "string"
+          ? json.html_url
+          : "https://github.com/Karelaking/threadboards/releases/latest",
+      apkUrl,
+      apkName,
+    };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error("Update check timed out. Check your internet connection and try again.");
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timer);
   }
-
-  return {
-    tag: payload.tag,
-    version: payload.version,
-    notes: payload.notes ?? undefined,
-    publishedAt: payload.published_at ?? undefined,
-    htmlUrl: payload.html_url,
-    apkUrl: payload.apk_url ?? undefined,
-    apkName: payload.apk_name ?? undefined,
-  };
 }
 
 function formatUpdaterError(err: unknown): string {
