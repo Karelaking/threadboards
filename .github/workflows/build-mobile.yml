@@ -127,12 +127,12 @@ jobs:
           # Align before signing so resources.arsc and uncompressed .so files load cleanly
           # on Android 11+ and 16 KB page-size Android 15/16+ devices.
           ALIGNED_APK="${RUNNER_TEMP}/threadboard-aligned.apk"
-          if "$ZIPALIGN" -P 16 -f -p 4 "$APK_SRC" "$ALIGNED_APK"; then
+          if "$ZIPALIGN" -P 16 -f 4 "$APK_SRC" "$ALIGNED_APK"; then
             "$ZIPALIGN" -c -P 16 4 "$ALIGNED_APK"
           else
-            echo "::warning::zipalign -P 16 unsupported; falling back to 4-byte alignment."
+            echo "::warning::zipalign -P 16 unsupported; falling back to 4-byte page alignment."
             "$ZIPALIGN" -f -p 4 "$APK_SRC" "$ALIGNED_APK"
-            "$ZIPALIGN" -c 4 "$ALIGNED_APK"
+            "$ZIPALIGN" -c -p 4 "$ALIGNED_APK"
           fi
 
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then

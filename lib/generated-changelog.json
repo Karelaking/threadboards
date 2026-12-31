@@ -1,7 +1,32 @@
 {
-  "generatedAt": "2026-12-31T12:48:40.882Z",
-  "currentVersion": "0.8.0",
+  "generatedAt": "2026-12-31T14:11:40.891Z",
+  "currentVersion": "1.0.0",
   "releases": [
+    {
+      "version": "1.0.0",
+      "tag": "v1.0.0",
+      "date": "2026-12-31",
+      "groups": [
+        {
+          "name": "Features",
+          "items": [
+            {
+              "scope": "desktop,ui",
+              "message": "Polish download dialog and add self-healing local banner cache"
+            }
+          ]
+        },
+        {
+          "name": "Bug Fixes",
+          "items": [
+            {
+              "scope": "android,sync",
+              "message": "Fix mobile APK build/signing and complete Rust LAN sync"
+            }
+          ]
+        }
+      ]
+    },
     {
       "version": "0.8.0",
       "tag": "v0.8.0",
