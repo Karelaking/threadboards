@@ -29,6 +29,7 @@ import { BlockNoteView } from "@blocknote/shadcn";
 import "@blocknote/shadcn/style.css";
 
 import { ModusInlineCitationView } from "@/components/blocks/modus-inline-citation";
+import { ModusPageLinkChip } from "@/components/editor/modus-page-link";
 import {
   createDefaultBookmarkDoc,
   parseBookmarkJson,
@@ -736,6 +737,62 @@ const createModusCitationInlineContent = createReactInlineContentSpec(
   },
 );
 
+function ModusPageLinkRenderer({
+  target,
+  label,
+}: {
+  target: string;
+  label: string;
+}) {
+  const hostCtx = React.useContext(InlineDbHostContext);
+  return (
+    <ModusPageLinkChip
+      target={target}
+      label={label}
+      vaultFiles={hostCtx.vaultFiles}
+      onOpenWikiLink={hostCtx.onOpenWikiLink}
+    />
+  );
+}
+
+const WIKI_LINK_INLINE_RE = /\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g;
+
+const createModusPageLinkInlineContent = createReactInlineContentSpec(
+  {
+    type: "modusPageLink" as const,
+    propSchema: {
+      target: { default: "" },
+      label: { default: "" },
+    },
+    content: "none" as const,
+  },
+  {
+    render: (props) => (
+      <ModusPageLinkRenderer
+        target={props.inlineContent.props.target}
+        label={props.inlineContent.props.label}
+      />
+    ),
+    parse: (element) => {
+      const target = element.getAttribute("data-modus-page-link");
+      if (!target) return undefined;
+      return {
+        target,
+        label: element.getAttribute("data-modus-page-label") ?? "",
+      };
+    },
+    toExternalHTML: (props) => {
+      const { target, label } = props.inlineContent.props;
+      const raw = label ? `[[${target}|${label}]]` : `[[${target}]]`;
+      return (
+        <span data-modus-page-link={target} data-modus-page-label={label || undefined}>
+          {raw}
+        </span>
+      );
+    },
+  },
+);
+
 function CiteToolbarButton() {
   const editor = useBlockNoteEditor<
     typeof modusBlockNoteSchema.blockSchema,
@@ -1058,6 +1115,7 @@ const modusBlockNoteSchema = BlockNoteSchema.create({
     ...defaultInlineContentSpecs,
     modusCitation: createModusCitationInlineContent,
     modusComment: createModusCommentInlineContent,
+    modusPageLink: createModusPageLinkInlineContent,
   },
 });
 
@@ -1129,13 +1187,20 @@ function collectRawCodeBlockIds(nodes: unknown[], out?: string[] | null): string
  */
 function upgradeInlineCitationContent(content: unknown): unknown {
   if (Array.isArray(content)) {
-    return content.map((item) => {
+    const out: unknown[] = [];
+    for (const item of content) {
       if (item && typeof item === "object" && "type" in item) {
-        const rec = item as { type?: unknown; href?: unknown; content?: unknown };
+        const rec = item as {
+          type?: unknown;
+          href?: unknown;
+          text?: unknown;
+          styles?: Record<string, unknown>;
+          content?: unknown;
+        };
         if (rec.type === "link" && typeof rec.href === "string") {
           const data = parseCitationHref(rec.href);
           if (data) {
-            return {
+            out.push({
               type: "modusCitation",
               props: {
                 text: extractPlainBlockText(rec.content),
@@ -1144,22 +1209,67 @@ function upgradeInlineCitationContent(content: unknown): unknown {
                 note: data.note,
                 url: data.url,
               },
-            };
+            });
+            continue;
           }
           const commentThreadId = parseCommentHref(rec.href);
           if (commentThreadId) {
-            return {
+            out.push({
               type: "modusComment",
               props: {
                 text: extractPlainBlockText(rec.content),
                 threadId: commentThreadId,
               },
-            };
+            });
+            continue;
+          }
+        }
+        // Upgrade plain non-code `[[Target]]` / `[[Target|Alias]]` into compact hover-preview chips.
+        if (
+          rec.type === "text" &&
+          typeof rec.text === "string" &&
+          !rec.styles?.code &&
+          rec.text.includes("[[")
+        ) {
+          WIKI_LINK_INLINE_RE.lastIndex = 0;
+          let lastIdx = 0;
+          let matched = false;
+          let m: RegExpExecArray | null;
+          while ((m = WIKI_LINK_INLINE_RE.exec(rec.text)) !== null) {
+            const target = m[1].trim();
+            if (!target) continue;
+            matched = true;
+            if (m.index > lastIdx) {
+              out.push({
+                type: "text",
+                text: rec.text.slice(lastIdx, m.index),
+                styles: rec.styles ?? {},
+              });
+            }
+            out.push({
+              type: "modusPageLink",
+              props: {
+                target,
+                label: (m[2] ?? "").trim(),
+              },
+            });
+            lastIdx = m.index + m[0].length;
+          }
+          if (matched) {
+            if (lastIdx < rec.text.length) {
+              out.push({
+                type: "text",
+                text: rec.text.slice(lastIdx),
+                styles: rec.styles ?? {},
+              });
+            }
+            continue;
           }
         }
       }
-      return item;
-    });
+      out.push(item);
+    }
+    return out;
   }
   if (content && typeof content === "object" && "type" in content) {
     const tc = content as { type?: unknown; rows?: Array<{ cells?: unknown[] }> };
@@ -1894,8 +2004,11 @@ export const BlockNoteSurface = React.memo(function BlockNoteSurface({
       if (targets.length === 0) return;
       editor.focus();
       const inlineLinks = targets.flatMap((file, index) => [
-        ...(index > 0 ? [{ type: "text" as const, text: " · ", styles: {} }] : []),
-        { type: "text" as const, text: `[[${file.title}]]`, styles: {} },
+        ...(index > 0 ? [{ type: "text" as const, text: " ", styles: {} }] : []),
+        {
+          type: "modusPageLink" as const,
+          props: { target: file.title, label: "" },
+        },
       ]);
       const lastBlock = editor.document[editor.document.length - 1];
       if (lastBlock) {
@@ -2713,7 +2826,11 @@ export const BlockNoteSurface = React.memo(function BlockNoteSurface({
             group: isCanvas ? "Canvases" : "Pages",
             onItemClick: () => {
               editor.insertInlineContent([
-                { type: "text", text: `[[${file.title}]] `, styles: {} },
+                {
+                  type: "modusPageLink",
+                  props: { target: file.title, label: "" },
+                },
+                { type: "text", text: " ", styles: {} },
               ]);
             },
           };
