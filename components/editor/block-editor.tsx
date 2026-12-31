@@ -449,56 +449,6 @@ function BlockEditorSession({
     return merged;
   }, [allFiles, file, fileByPath, nativeLinks, rawSource]);
 
-  const handleSourceKeyDown = React.useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (isPageLocked || !settings.autoPairBrackets) return;
-      const el = e.currentTarget;
-      const start = el.selectionStart;
-      const end = el.selectionEnd;
-      const value = el.value;
-      const action = computeAutoPairAction({
-        key: e.key,
-        prevChar: start > 0 ? value[start - 1] : "",
-        prevPrevChar: start > 1 ? value[start - 2] : "",
-        nextChar: end < value.length ? value[end] : "",
-        selectedText: value.slice(start, end),
-        ctrlKey: e.ctrlKey,
-        metaKey: e.metaKey,
-        altKey: e.altKey,
-        isComposing: e.nativeEvent.isComposing,
-      });
-      if (!action) return;
-
-      e.preventDefault();
-      if (action.kind === "skip") {
-        el.setSelectionRange(start + 1, start + 1);
-        return;
-      }
-
-      let nextValue = value;
-      let nextStart = start;
-      let nextEnd = end;
-      if (action.kind === "delete-pair") {
-        nextValue = value.slice(0, start - 1) + value.slice(start + 1);
-        nextStart = start - 1;
-        nextEnd = start - 1;
-      } else if (action.kind === "insert-pair") {
-        nextValue = value.slice(0, start) + action.text + value.slice(end);
-        nextStart = start + action.cursorOffset;
-        nextEnd = nextStart;
-      } else if (action.kind === "wrap") {
-        nextValue = value.slice(0, start) + action.text + value.slice(end);
-        nextStart = start + action.selectStartOffset;
-        nextEnd = start + action.selectEndOffset;
-      }
-      handleRawMarkdownChange(nextValue);
-      window.requestAnimationFrame(() => {
-        el.setSelectionRange(nextStart, nextEnd);
-      });
-    },
-    [handleRawMarkdownChange, isPageLocked, settings.autoPairBrackets],
-  );
-
   const handleConfirmMultiLinks = React.useCallback(
     (selectedFiles: VaultFileRecord[]) => {
       if (selectedFiles.length === 0) return;
@@ -665,6 +615,56 @@ function BlockEditorSession({
   const effectiveFontSize = pageStyle.smallText ? "sm" : settings.fontSize;
   const containerWidthClass = effectiveWidth === "wide" ? "max-w-full" : "max-w-[820px]";
   const isPageLocked = pageStyle.locked;
+
+  const handleSourceKeyDown = React.useCallback(
+    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      if (isPageLocked || !settings.autoPairBrackets) return;
+      const el = e.currentTarget;
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      const value = el.value;
+      const action = computeAutoPairAction({
+        key: e.key,
+        prevChar: start > 0 ? value[start - 1] : "",
+        prevPrevChar: start > 1 ? value[start - 2] : "",
+        nextChar: end < value.length ? value[end] : "",
+        selectedText: value.slice(start, end),
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        isComposing: e.nativeEvent.isComposing,
+      });
+      if (!action) return;
+
+      e.preventDefault();
+      if (action.kind === "skip") {
+        el.setSelectionRange(start + 1, start + 1);
+        return;
+      }
+
+      let nextValue = value;
+      let nextStart = start;
+      let nextEnd = end;
+      if (action.kind === "delete-pair") {
+        nextValue = value.slice(0, start - 1) + value.slice(start + 1);
+        nextStart = start - 1;
+        nextEnd = start - 1;
+      } else if (action.kind === "insert-pair") {
+        nextValue = value.slice(0, start) + action.text + value.slice(end);
+        nextStart = start + action.cursorOffset;
+        nextEnd = nextStart;
+      } else if (action.kind === "wrap") {
+        nextValue = value.slice(0, start) + action.text + value.slice(end);
+        nextStart = start + action.selectStartOffset;
+        nextEnd = start + action.selectEndOffset;
+      }
+      handleRawMarkdownChange(nextValue);
+      window.requestAnimationFrame(() => {
+        el.setSelectionRange(nextStart, nextEnd);
+      });
+    },
+    [handleRawMarkdownChange, isPageLocked, settings.autoPairBrackets],
+  );
 
   const autoOpenMoveToDoneRef = React.useRef(false);
   React.useEffect(() => {
