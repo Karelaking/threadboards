@@ -25,6 +25,7 @@ export interface LanSyncDiscoveredPeer {
   addr: string;
   fingerprint: string;
   already_paired: boolean;
+  same_vault: boolean;
 }
 
 export interface LanSyncPairingInfo {
@@ -167,6 +168,10 @@ export async function lanSyncRemovePeer(deviceId: string): Promise<LanSyncStateS
 
 export async function lanSyncRenameDevice(name: string): Promise<LanSyncStateSnapshot> {
   return invoke<LanSyncStateSnapshot>("lan_sync_rename_device", { name });
+}
+
+export async function lanSyncDefaultRoot(vaultId: string): Promise<string> {
+  return invoke<string>("lan_sync_default_root", { vaultId });
 }
 
 export async function listenLanSyncState(

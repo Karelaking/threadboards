@@ -21,6 +21,7 @@ import {
   formatPairingPin,
   isLanSyncNativeAvailable,
   lanSyncCreatePairing,
+  lanSyncDefaultRoot,
   lanSyncGetState,
   lanSyncNow,
   lanSyncPair,
@@ -84,7 +85,26 @@ export function SettingsDeviceSyncPanel({
   active = true,
 }: SettingsDeviceSyncPanelProps) {
   const isNative = isLanSyncNativeAvailable();
+  const [resolvedMirror, setResolvedMirror] = React.useState<{
+    vaultId: string;
+    path: string;
+  } | null>(null);
   const [syncState, setSyncState] = React.useState<LanSyncStateSnapshot>(emptyLanSyncState);
+  const effectiveVaultRoot =
+    vaultRoot || (vaultId && resolvedMirror?.vaultId === vaultId ? resolvedMirror.path : null);
+
+  React.useEffect(() => {
+    if (vaultRoot || !isNative || !vaultId) return;
+    let mounted = true;
+    void lanSyncDefaultRoot(vaultId)
+      .then((dir) => {
+        if (mounted) setResolvedMirror({ vaultId, path: dir });
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [isNative, vaultId, vaultRoot]);
   const [pairing, setPairing] = React.useState<LanSyncPairingInfo | null>(null);
   const [qrState, setQrState] = React.useState<{ payload: string; url: string } | null>(null);
   const [selectedPeer, setSelectedPeer] = React.useState<LanSyncDiscoveredPeer | null>(null);
@@ -112,8 +132,8 @@ export function SettingsDeviceSyncPanel({
     setPairingBusy(true);
     setError(null);
     try {
-      if (vaultId && vaultRoot && syncState.status !== "running") {
-        const started = await lanSyncStart(vaultId, vaultRoot);
+      if (vaultId && effectiveVaultRoot && syncState.status !== "running") {
+        const started = await lanSyncStart(vaultId, effectiveVaultRoot);
         setSyncState(started);
       }
       const info = await lanSyncCreatePairing();
@@ -123,7 +143,7 @@ export function SettingsDeviceSyncPanel({
     } finally {
       setPairingBusy(false);
     }
-  }, [syncState.status, vaultId, vaultRoot]);
+  }, [effectiveVaultRoot, syncState.status, vaultId]);
 
   React.useEffect(() => {
     if (!active || !isNative) return;
@@ -152,8 +172,8 @@ export function SettingsDeviceSyncPanel({
       unlisten = fn;
     });
 
-    if (vaultId && vaultRoot) {
-      void lanSyncStart(vaultId, vaultRoot)
+    if (vaultId && effectiveVaultRoot) {
+      void lanSyncStart(vaultId, effectiveVaultRoot)
         .then(async (snap) => {
           if (!mounted) return;
           prevPeerCountRef.current = snap.peers.length;
@@ -179,7 +199,7 @@ export function SettingsDeviceSyncPanel({
       mounted = false;
       unlisten?.();
     };
-  }, [active, isNative, vaultId, vaultRoot]);
+  }, [active, effectiveVaultRoot, isNative, vaultId]);
 
   React.useEffect(() => {
     const payload = activePairing?.qr_payload;
@@ -226,13 +246,6 @@ export function SettingsDeviceSyncPanel({
       setScannerOpen(false);
       setError(
         "That is not a valid Threadboard v2 pairing code (expected TB2:...). Make sure both apps are updated.",
-      );
-      return;
-    }
-    if (syncState.vault_hash && parsed.v_h !== syncState.vault_hash) {
-      setScannerOpen(false);
-      setError(
-        "That pairing code is for a different vault. Open the matching vault on both devices.",
       );
       return;
     }
@@ -314,13 +327,16 @@ export function SettingsDeviceSyncPanel({
     );
   }
 
-  if (!vaultRoot) {
+  if (!effectiveVaultRoot) {
     return (
       <div className="rounded-xl border border-border bg-surface/50 p-4 text-xs leading-relaxed text-muted-foreground">
-        <p className="font-medium text-foreground">No local vault folder selected</p>
+        <p className="font-medium text-foreground">
+          {vaultId ? "Preparing Wi-Fi sync folder…" : "No local vault folder selected"}
+        </p>
         <p className="mt-1.5">
-          Create or open a local vault on this device to enable Wi-Fi device sync, QR pairing, and
-          automatic encrypted delta transfers.
+          {vaultId
+            ? "Setting up encrypted LAN sync and scanning your Wi-Fi network for nearby Threadboard devices."
+            : "Create or open a local vault on this device to enable Wi-Fi device sync, QR pairing, and automatic encrypted delta transfers."}
         </p>
       </div>
     );
@@ -449,6 +465,57 @@ export function SettingsDeviceSyncPanel({
         </output>
       )}
 
+      {/* Nearby devices on the same Wi-Fi LAN (auto-discovered via UDP broadcast + mDNS) */}
+      <section className="min-w-0 space-y-2">
+        <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+          Nearby on Wi-Fi ({unpairedDiscovered.length})
+        </h3>
+        {unpairedDiscovered.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-border/80 bg-surface/30 p-3 text-xs leading-relaxed text-muted-foreground">
+            {syncState.status === "running"
+              ? "Searching for other Threadboard devices on this Wi-Fi network… Keep Device Sync open on both devices."
+              : "Starting local network discovery…"}
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {unpairedDiscovered.map((peer) => (
+              <div
+                key={peer.device_id}
+                className="flex flex-col gap-2 rounded-lg border border-brand-purple/35 bg-surface/50 p-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
+                    <span className="truncate">{peer.device_name}</span>
+                    <Badge variant={peer.same_vault ? "secondary" : "outline"}>
+                      {peer.same_vault ? "Same vault" : "Ready to pair"}
+                    </Badge>
+                  </div>
+                  <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                    {peer.addr} · {peer.fingerprint.slice(0, 8)}
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 w-full shrink-0 sm:w-auto pointer-coarse:min-h-10"
+                  onClick={() => {
+                    setError(null);
+                    setNotice(null);
+                    setSelectedPeer(peer);
+                    setManualAddr(peer.addr);
+                    setPinInput("");
+                    setScannerOpen(false);
+                    window.setTimeout(() => pinInputRef.current?.focus(), 0);
+                  }}
+                >
+                  Pair
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* Always-visible pairing hub: Host QR/PIN + Join/Scan QR */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Host: Show QR code & 6-digit PIN */}
@@ -539,7 +606,7 @@ export function SettingsDeviceSyncPanel({
               <Button
                 type="button"
                 size="sm"
-                disabled={pairingBusy || !vaultId || !vaultRoot}
+                disabled={pairingBusy || !vaultId || !effectiveVaultRoot}
                 onClick={() => void generatePairing()}
                 className="h-9 gap-1.5 pointer-coarse:min-h-10"
               >
@@ -668,47 +735,6 @@ export function SettingsDeviceSyncPanel({
           )}
         </section>
       </div>
-
-      {/* Nearby mDNS devices (desktop) */}
-      {unpairedDiscovered.length > 0 && (
-        <section className="min-w-0 space-y-2">
-          <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-            Nearby on Wi-Fi ({unpairedDiscovered.length})
-          </h3>
-          <div className="flex flex-col gap-2">
-            {unpairedDiscovered.map((peer) => (
-              <div
-                key={peer.device_id}
-                className="flex flex-col gap-2 rounded-lg border border-border bg-surface/40 p-3 text-xs sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="truncate font-medium text-foreground">{peer.device_name}</div>
-                  <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                    {peer.addr} · {peer.fingerprint.slice(0, 8)}
-                  </div>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  className="h-8 w-full shrink-0 sm:w-auto pointer-coarse:min-h-10"
-                  onClick={() => {
-                    setError(null);
-                    setNotice(null);
-                    setSelectedPeer(peer);
-                    setManualAddr(peer.addr);
-                    setPinInput("");
-                    setScannerOpen(false);
-                    window.setTimeout(() => pinInputRef.current?.focus(), 0);
-                  }}
-                >
-                  Use address
-                </Button>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
 
       {/* Paired devices list */}
       <section className="min-w-0 space-y-2">

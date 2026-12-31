@@ -1,10 +1,15 @@
 package app.threadboard.notes
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Message
 import android.view.View
@@ -18,6 +23,10 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : TauriActivity() {
@@ -26,6 +35,26 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    applySystemBarAppearance()
+    installSystemBarInsets()
+    requestNearbyWifiPermissionIfNeeded()
+  }
+
+  /**
+   * On Android 13+ (API 33+), explicitly asks the user for NEARBY_WIFI_DEVICES
+   * (neverForLocation) so Wi-Fi LAN discovery respects runtime user consent.
+   */
+  private fun requestNearbyWifiPermissionIfNeeded() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val perm = Manifest.permission.NEARBY_WIFI_DEVICES
+    if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {
+      requestPermissions(arrayOf(perm)) { _ -> }
+    }
+  }
+
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    applySystemBarAppearance()
   }
 
   override fun onWebViewCreate(webView: WebView) {
@@ -34,7 +63,44 @@ class MainActivity : TauriActivity() {
     // Post to the main queue so we wrap Wry's client instead of being overwritten by it.
     webView.post {
       installSafeWebChromeClient(webView)
+      installSystemBarInsets()
     }
+  }
+
+  private fun applySystemBarAppearance() {
+    val nightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+    val isDark = nightMode == Configuration.UI_MODE_NIGHT_YES
+    val barBg = if (isDark) Color.parseColor("#191919") else Color.WHITE
+    window.decorView.setBackgroundColor(barBg)
+    findViewById<View>(android.R.id.content)?.setBackgroundColor(barBg)
+    WindowInsetsControllerCompat(window, window.decorView).apply {
+      isAppearanceLightStatusBars = !isDark
+      isAppearanceLightNavigationBars = !isDark
+    }
+  }
+
+  /**
+   * Pads the root content container by exact Android system-bar, camera-cutout, and IME insets
+   * so edge-to-edge rendering (enforced on Android 15+/targetSdk 37) never hides top controls
+   * behind the status bar or shifts the bottom bar underneath the gesture navigation pill.
+   * Returns WindowInsetsCompat.CONSUMED to avoid double-padding if WebView forwards CSS safe areas.
+   */
+  private fun installSystemBarInsets() {
+    val content = findViewById<View>(android.R.id.content) ?: return
+    ViewCompat.setOnApplyWindowInsetsListener(content) { view, windowInsets ->
+      val bars = windowInsets.getInsets(
+        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+      )
+      val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+      view.setPadding(
+        bars.left,
+        bars.top,
+        bars.right,
+        maxOf(bars.bottom, ime.bottom),
+      )
+      WindowInsetsCompat.CONSUMED
+    }
+    ViewCompat.requestApplyInsets(content)
   }
 
   private fun installSafeWebChromeClient(webView: WebView) {
@@ -160,6 +226,22 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onPermissionRequest(request: PermissionRequest) {
+      val resources = request.resources ?: emptyArray()
+      if (resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) {
+        val camPerm = Manifest.permission.CAMERA
+        if (ContextCompat.checkSelfPermission(host, camPerm) == PackageManager.PERMISSION_GRANTED) {
+          request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+        } else {
+          host.requestPermissions(arrayOf(camPerm)) { granted ->
+            if (granted == true) {
+              request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+            } else {
+              request.deny()
+            }
+          }
+        }
+        return
+      }
       delegate.onPermissionRequest(request)
     }
 

@@ -1,4 +1,24 @@
-import { isTauriRuntime } from "@/lib/platform";
+import { isMobileTauri, isTauriRuntime } from "@/lib/platform";
+
+const UPDATE_CHECK_TIMEOUT_MS = 10_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = globalThis.setTimeout(() => {
+      reject(new Error(message));
+    }, ms);
+    promise.then(
+      (value) => {
+        globalThis.clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        globalThis.clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
 
 export type UpdateStatus =
   | { phase: "idle" }
@@ -18,7 +38,8 @@ export interface PendingDesktopUpdate {
 }
 
 export function isAutoUpdaterAvailable(): boolean {
-  return isTauriRuntime();
+  // Desktop-only plugin: Android & iOS cannot self-update binaries via tauri-plugin-updater.
+  return isTauriRuntime() && !isMobileTauri();
 }
 
 function formatUpdaterError(err: unknown): string {
@@ -40,7 +61,11 @@ export async function checkForDesktopUpdate(): Promise<PendingDesktopUpdate | nu
   if (!isAutoUpdaterAvailable()) return null;
 
   const { check } = await import("@tauri-apps/plugin-updater");
-  const update = await check();
+  const update = await withTimeout(
+    check(),
+    UPDATE_CHECK_TIMEOUT_MS,
+    "Update check timed out. Check your internet connection and try again.",
+  );
   if (!update) return null;
 
   return {

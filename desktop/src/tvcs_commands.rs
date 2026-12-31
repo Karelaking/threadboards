@@ -653,8 +653,9 @@ pub async fn vault_list_app_vaults(app: AppHandle) -> Result<Vec<AppVaultEntry>,
 pub async fn vault_create_app_vault(
     app: AppHandle,
     name: Option<String>,
+    unique: Option<bool>,
 ) -> Result<AppVaultEntry, String> {
-    let display_name = name
+    let base_name = name
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -662,10 +663,21 @@ pub async fn vault_create_app_vault(
         .chars()
         .take(64)
         .collect::<String>();
-    let slug = slugify_vault_name(&display_name);
+    let base_slug = slugify_vault_name(&base_name);
+    let make_unique = unique.unwrap_or(false);
     let dir = app_vaults_root(&app)?;
-    let vault_path = dir.join(&slug);
     tauri::async_runtime::spawn_blocking(move || {
+        let mut slug = base_slug.clone();
+        let mut display_name = base_name.clone();
+        if make_unique && dir.join(&slug).exists() {
+            let mut n: u32 = 2;
+            while dir.join(format!("{base_slug}-{n}")).exists() && n < 10_000 {
+                n += 1;
+            }
+            slug = format!("{base_slug}-{n}");
+            display_name = format!("{base_name} {n}");
+        }
+        let vault_path = dir.join(&slug);
         fs::create_dir_all(&vault_path)
             .map_err(|e| format!("Failed to create vault folder: {e}"))?;
         let canonical = vault_path.canonicalize().unwrap_or(vault_path);

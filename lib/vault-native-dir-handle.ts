@@ -83,8 +83,14 @@ export async function listNativeAppVaults(): Promise<AppVaultEntry[]> {
   return invoke<AppVaultEntry[]>("vault_list_app_vaults");
 }
 
-export async function createNativeAppVault(name?: string): Promise<AppVaultEntry> {
-  return invoke<AppVaultEntry>("vault_create_app_vault", { name: name?.trim() || null });
+export async function createNativeAppVault(
+  name?: string,
+  options?: { unique?: boolean },
+): Promise<AppVaultEntry> {
+  return invoke<AppVaultEntry>("vault_create_app_vault", {
+    name: name?.trim() || null,
+    unique: options?.unique ?? false,
+  });
 }
 
 interface NativeHandleMeta {

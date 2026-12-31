@@ -234,7 +234,7 @@ export function VaultOnboarding({ state, onConnected, onCancel }: VaultOnboardin
     setError(null);
     try {
       const next = supportsNativeVault
-        ? await connectNativeAppVault(vaultPathLabel || "My Vault")
+        ? await connectNativeAppVault(vaultPathLabel || "My Vault", { unique: true })
         : await connectDiskVault(vaultPathLabel);
       onConnected(next);
     } catch (err) {

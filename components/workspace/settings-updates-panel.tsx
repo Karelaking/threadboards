@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { isAutoUpdaterAvailable, type UpdateStatus } from "@/lib/auto-updater";
+import { isMobileTauri } from "@/lib/platform";
 import {
   APP_FALLBACK_VERSION,
   getAllLocalReleases,
@@ -107,6 +108,7 @@ export function SettingsUpdatesPanel({
   const [showEarlier, setShowEarlier] = React.useState(false);
 
   const isDesktop = isAutoUpdaterAvailable();
+  const isMobile = isMobileTauri();
 
   React.useEffect(() => {
     let cancelled = false;
@@ -118,10 +120,7 @@ export function SettingsUpdatesPanel({
     };
   }, []);
 
-  const currentRelease = React.useMemo(
-    () => getLocalReleaseNotes(appVersion),
-    [appVersion],
-  );
+  const currentRelease = React.useMemo(() => getLocalReleaseNotes(appVersion), [appVersion]);
   const earlierReleases = React.useMemo(
     () => getAllLocalReleases().filter((r) => r.version !== currentRelease?.version),
     [currentRelease?.version],
@@ -154,7 +153,7 @@ export function SettingsUpdatesPanel({
                 {channel}
               </span>
               <span className="rounded-md bg-surface px-2 py-0.5 text-[11px] text-muted-foreground">
-                {isDesktop ? "Desktop" : "Web"}
+                {isDesktop ? "Desktop" : isMobile ? "Mobile" : "Web"}
               </span>
             </div>
             <p className="text-xs text-muted-foreground">
@@ -232,7 +231,9 @@ export function SettingsUpdatesPanel({
             </span>
           ) : !isDesktop ? (
             <span className="text-xs text-muted-foreground">
-              Automatic updates run inside the Threadboard desktop app.
+              {isMobile
+                ? "Download new Android APKs or iOS builds from GitHub Releases above."
+                : "Automatic updates run inside the Threadboard desktop app."}
             </span>
           ) : null}
         </div>

@@ -983,9 +983,9 @@ function BlockEditorSession({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      {/* Minimal 44px document bar (bottom on mobile so cover/icon controls stay unobstructed) */}
-      <div className="order-2 z-30 border-t border-border/80 bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/85 md:order-0 md:sticky md:top-0 md:border-t-0 md:border-b md:border-transparent">
-        <div className="flex h-11 items-center justify-between gap-2 px-2 pb-[env(safe-area-inset-bottom)] sm:px-3 md:pb-0">
+      {/* Minimal 44px document bar (top on both mobile and desktop, respecting safe-area top inset) */}
+      <div className="sticky top-0 z-30 shrink-0 border-b border-border/80 bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur supports-backdrop-filter:bg-background/85 md:border-transparent md:pt-0">
+        <div className="flex h-11 items-center justify-between gap-2 px-2 sm:px-3">
           {/* Left: back, page icon, title, Move to folder picker, and quiet Local/Locked tags */}
           <div className="flex min-w-0 items-center gap-1 text-[13px] md:gap-1.5">
             {onCloseFile && (

@@ -170,6 +170,7 @@ import {
   getAbsoluteVaultPath,
   getCachedVaultSnapshot,
   grantSavedVaultPermission,
+  isNativeAppVaultSupported,
   listSavedVaults,
   loadVaultSnapshot,
   type ModusGlobalConfig,
@@ -192,9 +193,15 @@ import {
   type VaultTreeNode,
 } from "@/lib/modus-vault";
 import { subscribeLocalVaultSyncEvents, subscribeVaultSyncEvents } from "@/lib/vault-sync-channel";
-import { listenVaultChanged } from "@/lib/vault-fs-native";
+import {
+  listenVaultChanged,
+  vaultDeleteEntryNative,
+  vaultReadFileNative,
+  vaultWriteFileNative,
+} from "@/lib/vault-fs-native";
 import {
   isLanSyncNativeAvailable,
+  lanSyncDefaultRoot,
   lanSyncNow,
   lanSyncSetDraftPending,
   lanSyncStart,
@@ -555,6 +562,19 @@ export function VaultWorkspace({
   const [updateInstalling, setUpdateInstalling] = React.useState(false);
   const pendingUpdateRef = React.useRef<PendingDesktopUpdate | null>(null);
   const [p2pConnectedCount, setP2pConnectedCount] = React.useState(0);
+  const activeVaultIdForP2p =
+    vaultState.status === "ready" ? (vaultState.config?.vaultId ?? null) : null;
+  const directVaultRootForP2p = vaultState.status === "ready" ? getAbsoluteVaultPath() : null;
+  const [mirrorState, setMirrorState] = React.useState<{ vaultId: string; path: string } | null>(
+    null,
+  );
+  const mirrorVaultRootForP2p =
+    !directVaultRootForP2p && activeVaultIdForP2p && mirrorState?.vaultId === activeVaultIdForP2p
+      ? mirrorState.path
+      : null;
+  const mirrorEchoPathsRef = React.useRef<Set<string>>(new Set());
+  const seededMirrorVaultRef = React.useRef<string | null>(null);
+  const activeVaultRootForP2p = directVaultRootForP2p ?? mirrorVaultRootForP2p;
   const [revisitOnboarding, setRevisitOnboarding] = React.useState(false);
   const [globalConfig, setGlobalConfig] = React.useState<ModusGlobalConfig>(
     () => DEFAULT_GLOBAL_CONFIG,
@@ -677,7 +697,17 @@ export function VaultWorkspace({
         // Non-fatal: version history must never block saving the active note.
       });
       if (isLanSyncNativeAvailable()) {
-        void lanSyncNow().catch(() => {});
+        if (mirrorVaultRootForP2p) {
+          mirrorEchoPathsRef.current.add(pending.path);
+          void vaultWriteFileNative(mirrorVaultRootForP2p, pending.path, pending.content, {
+            snapshot_before_overwrite: false,
+            encrypt_history: false,
+          })
+            .then(() => lanSyncNow())
+            .catch(() => {});
+        } else {
+          void lanSyncNow().catch(() => {});
+        }
       }
       setWorkspaceError(null);
       return true;
@@ -690,7 +720,7 @@ export function VaultWorkspace({
       );
       return false;
     }
-  }, []);
+  }, [mirrorVaultRootForP2p]);
 
   const handleCheckForUpdates = React.useCallback(async () => {
     if (!isAutoUpdaterAvailable()) return;
@@ -911,11 +941,97 @@ export function VaultWorkspace({
     };
   }, [refreshVault]);
 
-  // Native Rust LAN device sync lifecycle: auto-discovers paired devices on the same Wi-Fi
-  // and defers incoming disk writes whenever the active editor has unsaved changes.
-  const activeVaultIdForP2p =
-    vaultState.status === "ready" ? (vaultState.config?.vaultId ?? null) : null;
-  const activeVaultRootForP2p = vaultState.status === "ready" ? getAbsoluteVaultPath() : null;
+  // Native Rust LAN device sync lifecycle: auto-discovers Threadboard devices on the same Wi-Fi
+  // (via UDP broadcast + mDNS) and mirrors desktop showDirectoryPicker() vaults when needed.
+  React.useEffect(() => {
+    if (!isLanSyncNativeAvailable() || !activeVaultIdForP2p || directVaultRootForP2p) return;
+    let mounted = true;
+    void lanSyncDefaultRoot(activeVaultIdForP2p)
+      .then((dir) => {
+        if (mounted) setMirrorState({ vaultId: activeVaultIdForP2p, path: dir });
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [activeVaultIdForP2p, directVaultRootForP2p]);
+
+  // Seed desktop mirror folder once when using a browser-handle vault so peers receive existing notes.
+  React.useEffect(() => {
+    if (
+      !isLanSyncNativeAvailable() ||
+      directVaultRootForP2p ||
+      !mirrorVaultRootForP2p ||
+      !activeVaultIdForP2p ||
+      vaultState.status !== "ready"
+    ) {
+      return;
+    }
+    const seedKey = `${activeVaultIdForP2p}::${mirrorVaultRootForP2p}`;
+    if (seededMirrorVaultRef.current === seedKey) return;
+    seededMirrorVaultRef.current = seedKey;
+    const files = vaultState.files;
+    void (async () => {
+      for (const file of files) {
+        try {
+          await vaultWriteFileNative(mirrorVaultRootForP2p, file.path, file.content, {
+            snapshot_before_overwrite: false,
+            encrypt_history: false,
+          });
+        } catch {
+          // Non-fatal: continue mirroring remaining notes.
+        }
+      }
+      void lanSyncNow().catch(() => {});
+    })();
+  }, [
+    activeVaultIdForP2p,
+    directVaultRootForP2p,
+    mirrorVaultRootForP2p,
+    vaultState.files,
+    vaultState.status,
+  ]);
+
+  // Pull incoming LAN sync changes from the desktop mirror folder into the open browser-handle vault.
+  React.useEffect(() => {
+    if (!isLanSyncNativeAvailable() || directVaultRootForP2p || !mirrorVaultRootForP2p) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void listenVaultChanged((batch) => {
+      if (!active || batch.root !== mirrorVaultRootForP2p) return;
+      void (async () => {
+        for (const rel of batch.updated) {
+          if (mirrorEchoPathsRef.current.has(rel)) {
+            mirrorEchoPathsRef.current.delete(rel);
+            continue;
+          }
+          try {
+            const read = await vaultReadFileNative(mirrorVaultRootForP2p, rel);
+            await saveVaultFile(rel, read.content);
+          } catch {
+            // Skip unreadable remote updates.
+          }
+        }
+        for (const rel of batch.removed) {
+          if (mirrorEchoPathsRef.current.has(rel)) {
+            mirrorEchoPathsRef.current.delete(rel);
+            continue;
+          }
+          try {
+            await deleteVaultNote(rel);
+          } catch {
+            // Already removed.
+          }
+        }
+      })();
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [directVaultRootForP2p, mirrorVaultRootForP2p]);
 
   React.useEffect(() => {
     if (!isLanSyncNativeAvailable()) return;
@@ -1635,7 +1751,14 @@ export function VaultWorkspace({
         }
         await deleteVaultNote(targetPath);
         if (isLanSyncNativeAvailable()) {
-          void lanSyncNow().catch(() => {});
+          if (mirrorVaultRootForP2p) {
+            mirrorEchoPathsRef.current.add(targetPath);
+            void vaultDeleteEntryNative(mirrorVaultRootForP2p, targetPath, false)
+              .then(() => lanSyncNow())
+              .catch(() => {});
+          } else {
+            void lanSyncNow().catch(() => {});
+          }
         }
         setDeleteTarget(null);
         await syncLocalSnapshot();
@@ -1649,7 +1772,7 @@ export function VaultWorkspace({
         setWorkspaceError(err instanceof Error ? err.message : "Could not delete page from disk.");
       }
     },
-    [activeNotePath, handleCloseActiveFile, syncLocalSnapshot],
+    [activeNotePath, handleCloseActiveFile, mirrorVaultRootForP2p, syncLocalSnapshot],
   );
 
   const handleConfirmDelete = async () => {
@@ -1789,6 +1912,13 @@ export function VaultWorkspace({
   };
 
   const handleCreateOrOpenVaultInWorkspace = async () => {
+    if (isNativeAppVaultSupported()) {
+      await flushPendingSave();
+      setSettingsOpen(false);
+      setHistoryOpen(false);
+      setRevisitOnboarding(true);
+      return;
+    }
     setVaultSwitcherBusyId("__NEW__");
     try {
       await flushPendingSave();
@@ -2690,6 +2820,7 @@ export function VaultWorkspace({
               setRevisitOnboarding(true);
             }}
             p2pConnectedCount={p2pConnectedCount}
+            lanSyncRoot={activeVaultRootForP2p}
             onOpenDeviceSync={() => {
               setHistoryOpen(false);
               setSettingsInitialSection("sync");

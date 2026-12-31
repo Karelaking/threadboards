@@ -2723,8 +2723,11 @@ export async function removeSavedVault(vaultId: string): Promise<void> {
  * directory (`app_data_dir/vaults/<slug>`). Used on Android & iOS where WebView directory picking
  * via `showDirectoryPicker()` is unsupported or crashes.
  */
-export async function connectNativeAppVault(customName?: string): Promise<VaultConnectionState> {
-  const created = await createNativeAppVault(customName);
+export async function connectNativeAppVault(
+  customName?: string,
+  options?: { unique?: boolean },
+): Promise<VaultConnectionState> {
+  const created = await createNativeAppVault(customName, options);
   const dirHandle = createNativeDirHandle(created.path) as DirHandleWithPermissions;
 
   clearPendingMapPersist();
@@ -2790,6 +2793,9 @@ export async function connectNativeAppVault(customName?: string): Promise<VaultC
 }
 
 export async function connectDiskVault(customPathLabel?: string): Promise<VaultConnectionState> {
+  if (isNativeAppVaultSupported()) {
+    return connectNativeAppVault(customPathLabel || "My Vault", { unique: true });
+  }
   if (!isFileSystemAccessSupported()) {
     throw new Error("File System Access API is not supported in this browser.");
   }

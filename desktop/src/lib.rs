@@ -77,6 +77,7 @@ pub fn run() {
             lan_sync::lan_sync_pair,
             lan_sync::lan_sync_remove_peer,
             lan_sync::lan_sync_rename_device,
+            lan_sync::lan_sync_default_root,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Threadboard");

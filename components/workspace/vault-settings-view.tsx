@@ -55,6 +55,7 @@ interface VaultSettingsViewProps {
   onSyncDisk: () => void;
   onOpenOnboarding: () => void;
   p2pConnectedCount?: number;
+  lanSyncRoot?: string | null;
   onOpenDeviceSync?: () => void;
   updateStatus?: UpdateStatus;
   onCheckForUpdates?: () => void;
@@ -194,6 +195,7 @@ export function VaultSettingsView({
   onSyncDisk,
   onOpenOnboarding,
   p2pConnectedCount = 0,
+  lanSyncRoot = null,
   onOpenDeviceSync,
   updateStatus,
   onCheckForUpdates,
@@ -714,7 +716,7 @@ export function VaultSettingsView({
           {section === "sync" && (
             <SettingsDeviceSyncPanel
               vaultId={config.vaultId ?? null}
-              vaultRoot={getAbsoluteVaultPath()}
+              vaultRoot={lanSyncRoot ?? getAbsoluteVaultPath()}
               active
             />
           )}

@@ -42,6 +42,9 @@ use tvcs::fs_ops::{
 type HmacSha256 = Hmac<Sha256>;
 
 const PROTOCOL_VERSION: u8 = 2;
+const DISCOVERY_UDP_PORT: u16 = 47891;
+const DISCOVERY_INTERVAL_MS: u64 = 3_000;
+const DISCOVERY_TTL_MS: u64 = 20_000;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 const MDNS_SERVICE_TYPE: &str = "_threadboard._tcp.local.";
 const HKDF_SESSION_INFO: &[u8] = b"threadboard-lan-sync-session-v2";
@@ -171,16 +174,35 @@ fn decode_key_hex(hex_str: &str) -> Result<[u8; 32], String> {
     Ok(out)
 }
 
-fn derive_pin_key(pin: &str, vault_hash: &str) -> Result<[u8; 32], String> {
+fn derive_pin_key(pin: &str) -> Result<[u8; 32], String> {
     let normalized: String = pin.chars().filter(|c| c.is_ascii_digit()).collect();
     if normalized.len() != 6 {
         return Err("Pairing PIN must be 6 digits.".to_string());
     }
-    let hk = Hkdf::<Sha256>::new(Some(vault_hash.as_bytes()), normalized.as_bytes());
+    let hk = Hkdf::<Sha256>::new(Some(HKDF_PAIR_PIN_INFO), normalized.as_bytes());
     let mut key = [0u8; 32];
     hk.expand(HKDF_PAIR_PIN_INFO, &mut key)
         .map_err(|_| "HKDF derivation failed".to_string())?;
     Ok(key)
+}
+
+fn subnet_broadcast_addr(ip: IpAddr) -> Option<SocketAddr> {
+    match ip {
+        IpAddr::V4(v4) if !v4.is_loopback() && !v4.is_unspecified() => {
+            let [a, b, c, _] = v4.octets();
+            Some(SocketAddr::from(([a, b, c, 255], DISCOVERY_UDP_PORT)))
+        }
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct UdpBeacon {
+    v: u8,
+    id: String,
+    n: String,
+    p: u16,
+    vh: String,
 }
 
 fn derive_session_keys(
@@ -475,6 +497,8 @@ struct PairGrantPayload {
     server_device_name: String,
     peer_key_hex: String,
     server_nonce: String,
+    #[serde(default)]
+    pair_vault_hash: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -519,13 +543,27 @@ enum SyncMsg {
 struct PeerRecord {
     device_id: String,
     device_name: String,
+    /// Shared pairing vault hash agreed upon during pairing (used for mutual auth).
     vault_hash: String,
+    /// Local vault hash this peer belongs to (defaults to `vault_hash` for older records).
+    #[serde(default)]
+    local_vault_hash: String,
     peer_key_hex: String,
     last_addr: Option<String>,
     paired_at: String,
     last_sync_at: Option<String>,
     #[serde(default)]
     base_hashes: HashMap<String, String>,
+}
+
+impl PeerRecord {
+    fn belongs_to_local_vault(&self, active_vh: &str) -> bool {
+        if self.local_vault_hash.is_empty() {
+            self.vault_hash == active_vh
+        } else {
+            self.local_vault_hash == active_vh
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -555,6 +593,7 @@ pub struct LanSyncDiscoveredPeer {
     pub addr: String,
     pub fingerprint: String,
     pub already_paired: bool,
+    pub same_vault: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -612,6 +651,7 @@ struct DiscoveredEntry {
     vault_hash: String,
     #[allow(dead_code)]
     fullname: String,
+    last_seen_ms: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -661,7 +701,11 @@ impl InnerState {
             .persisted
             .peers
             .values()
-            .filter(|p| active_vh.map(|vh| p.vault_hash == vh).unwrap_or(false))
+            .filter(|p| {
+                active_vh
+                    .map(|vh| p.belongs_to_local_vault(vh))
+                    .unwrap_or(false)
+            })
             .map(|p| {
                 let rt = self.peer_runtime.get(&p.device_id);
                 let discovered_addr = self.discovered.get(&p.device_id).map(|d| d.addr.clone());
@@ -685,12 +729,14 @@ impl InnerState {
                 .cmp(&b.device_name.to_lowercase())
         });
 
+        let now = now_ms();
         let mut discovered: Vec<LanSyncDiscoveredPeer> = self
             .discovered
             .values()
             .filter(|d| {
                 d.device_id != self.persisted.device_id
-                    && active_vh.map(|vh| d.vault_hash == vh).unwrap_or(false)
+                    && (d.last_seen_ms == 0
+                        || now.saturating_sub(d.last_seen_ms) <= DISCOVERY_TTL_MS)
             })
             .map(|d| LanSyncDiscoveredPeer {
                 device_id: d.device_id.clone(),
@@ -698,12 +744,15 @@ impl InnerState {
                 addr: d.addr.clone(),
                 fingerprint: device_fingerprint(&d.device_id),
                 already_paired: self.persisted.peers.contains_key(&d.device_id),
+                same_vault: active_vh.map(|vh| d.vault_hash == vh).unwrap_or(false),
             })
             .collect();
         discovered.sort_by(|a, b| {
-            a.device_name
-                .to_lowercase()
-                .cmp(&b.device_name.to_lowercase())
+            b.same_vault.cmp(&a.same_vault).then_with(|| {
+                a.device_name
+                    .to_lowercase()
+                    .cmp(&b.device_name.to_lowercase())
+            })
         });
 
         let active_pairing = self
@@ -793,6 +842,8 @@ fn load_or_create_persisted(path: &Path) -> PersistedState {
 struct RunningTasks {
     server: JoinHandle<()>,
     sync_loop: JoinHandle<()>,
+    udp_stop: Arc<AtomicBool>,
+    udp_task: Option<std::thread::JoinHandle<()>>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     mdns: Option<mdns_sd::ServiceDaemon>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -803,6 +854,10 @@ impl RunningTasks {
     fn stop(self) {
         self.server.abort();
         self.sync_loop.abort();
+        self.udp_stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.udp_task {
+            let _ = t.join();
+        }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if let Some(daemon) = self.mdns {
             let _ = daemon.shutdown();
@@ -1597,9 +1652,6 @@ async fn handle_inbound_connection(
                     .vault_hash
                     .clone()
                     .ok_or_else(|| "No active vault on host".to_string())?;
-                if req_vh != active_vh {
-                    return Err("That pairing request is for a different vault.".to_string());
-                }
                 if device_id == state.persisted.device_id {
                     return Err("Cannot pair a device with itself.".to_string());
                 }
@@ -1626,13 +1678,14 @@ async fn handle_inbound_connection(
                 let pairing_key = if mode == "qr" {
                     pairing.secret
                 } else {
-                    derive_pin_key(&pairing.pin, &active_vh)?
+                    derive_pin_key(&pairing.pin)?
                 };
+                // Authenticate against either the client's vault hash (cross-vault pairing) or host's hash.
                 let ok = verify_hmac_sha256(
                     &pairing_key,
                     &[
                         b"pair-req",
-                        active_vh.as_bytes(),
+                        req_vh.as_bytes(),
                         client_nonce.as_bytes(),
                         device_id.as_bytes(),
                     ],
@@ -1659,6 +1712,7 @@ async fn handle_inbound_connection(
                     server_device_name: state.persisted.device_name.clone(),
                     peer_key_hex: hex::encode(peer_key),
                     server_nonce: hex::encode(server_nonce_bytes),
+                    pair_vault_hash: active_vh.clone(),
                 };
                 let grant_bytes =
                     serde_json::to_vec(&grant).map_err(|e| format!("Serialize error: {e}"))?;
@@ -1674,7 +1728,8 @@ async fn handle_inbound_connection(
                     PeerRecord {
                         device_id: device_id.clone(),
                         device_name: sanitize_device_name(&device_name),
-                        vault_hash: active_vh,
+                        vault_hash: active_vh.clone(),
+                        local_vault_hash: active_vh,
                         peer_key_hex: hex::encode(peer_key),
                         last_addr: Some(peer_addr.to_string()),
                         paired_at: now_iso(),
@@ -1763,9 +1818,6 @@ async fn handle_inbound_connection(
                     .vault_hash
                     .clone()
                     .ok_or_else(|| "No active vault".to_string())?;
-                if req_vh != active_vh {
-                    return Err("Vault mismatch".to_string());
-                }
                 let self_id = state.persisted.device_id.clone();
                 let self_name = state.persisted.device_name.clone();
                 let peer = state
@@ -1773,16 +1825,20 @@ async fn handle_inbound_connection(
                     .peers
                     .get(&device_id)
                     .ok_or_else(|| "Unknown device".to_string())?;
-                if peer.vault_hash != active_vh {
+                if !peer.belongs_to_local_vault(&active_vh) {
                     return Err("Peer belongs to another vault".to_string());
                 }
+                if req_vh != peer.vault_hash {
+                    return Err("Vault mismatch".to_string());
+                }
+                let pair_vh = peer.vault_hash.clone();
                 let peer_key = decode_key_hex(&peer.peer_key_hex)?;
                 let server_nonce = random_bytes::<32>()?;
                 let mac = hmac_sha256(
                     &peer_key,
                     &[
                         b"auth-resp",
-                        active_vh.as_bytes(),
+                        pair_vh.as_bytes(),
                         &client_nonce,
                         &server_nonce,
                         self_id.as_bytes(),
@@ -1795,7 +1851,7 @@ async fn handle_inbound_connection(
                     server_nonce,
                     mac,
                     peer_key,
-                    active_vh,
+                    pair_vh,
                     c2s,
                     s2c,
                 ))
@@ -1906,9 +1962,10 @@ async fn connect_and_sync_peer(
             .peers
             .get(peer_id)
             .ok_or_else(|| "Peer not found".to_string())?;
-        if peer.vault_hash != vh {
+        if !peer.belongs_to_local_vault(&vh) {
             return Err("Peer belongs to a different vault".to_string());
         }
+        let pair_vh = peer.vault_hash.clone();
         let addr = state
             .discovered
             .get(peer_id)
@@ -1919,7 +1976,7 @@ async fn connect_and_sync_peer(
         (
             addr,
             key,
-            vh,
+            pair_vh,
             state.persisted.device_id.clone(),
             state.persisted.device_name.clone(),
         )
@@ -2045,7 +2102,7 @@ async fn perform_pairing_client(
     let (mode, pairing_key) = if let Some(secret_hex) = qr_secret_hex {
         ("qr".to_string(), decode_key_hex(&secret_hex)?)
     } else if let Some(pin_val) = pin {
-        ("pin".to_string(), derive_pin_key(&pin_val, &active_vh)?)
+        ("pin".to_string(), derive_pin_key(&pin_val)?)
     } else {
         return Err("Provide either a 6-digit PIN or a pairing QR code.".to_string());
     };
@@ -2121,13 +2178,19 @@ async fn perform_pairing_client(
         return Err("Cannot pair a device with itself.".to_string());
     }
     {
+        let pair_vh = if grant.pair_vault_hash.is_empty() {
+            active_vh.clone()
+        } else {
+            grant.pair_vault_hash
+        };
         let mut state = inner.lock().unwrap_or_else(|e| e.into_inner());
         state.persisted.peers.insert(
             server_id.clone(),
             PeerRecord {
                 device_id: server_id.clone(),
                 device_name: sanitize_device_name(&grant.server_device_name),
-                vault_hash: active_vh,
+                vault_hash: pair_vh,
+                local_vault_hash: active_vh,
                 peer_key_hex: grant.peer_key_hex,
                 last_addr: Some(addr.clone()),
                 paired_at: now_iso(),
@@ -2149,6 +2212,120 @@ async fn perform_pairing_client(
 
     let state = inner.lock().unwrap_or_else(|e| e.into_inner());
     Ok(state.snapshot())
+}
+
+// ---------------------------------------------------------------------------
+// Cross-platform UDP LAN broadcast discovery (Android, iOS, Windows, macOS, Linux)
+// ---------------------------------------------------------------------------
+
+fn start_udp_discovery(
+    inner: Arc<Mutex<InnerState>>,
+    sync_notify: Arc<Notify>,
+    stop: Arc<AtomicBool>,
+    port: u16,
+    device_id: String,
+    device_name: String,
+    vault_hash: String,
+    local_ip: IpAddr,
+) -> Option<std::thread::JoinHandle<()>> {
+    let sock = UdpSocket::bind(("0.0.0.0", DISCOVERY_UDP_PORT))
+        .or_else(|_| UdpSocket::bind("0.0.0.0:0"))
+        .ok()?;
+    let _ = sock.set_broadcast(true);
+    let _ = sock.set_read_timeout(Some(Duration::from_millis(500)));
+
+    let beacon_bytes = serde_json::to_vec(&UdpBeacon {
+        v: PROTOCOL_VERSION,
+        id: device_id.clone(),
+        n: device_name,
+        p: port,
+        vh: vault_hash,
+    })
+    .ok()?;
+
+    let targets: Vec<SocketAddr> = {
+        let mut list = vec![SocketAddr::from(([255, 255, 255, 255], DISCOVERY_UDP_PORT))];
+        if let Some(sub) = subnet_broadcast_addr(local_ip) {
+            list.push(sub);
+        }
+        list
+    };
+
+    Some(std::thread::spawn(move || {
+        let mut buf = [0u8; 2048];
+        let mut last_send_ms: u64 = 0;
+
+        while !stop.load(Ordering::Relaxed) {
+            let now = now_ms();
+            if now.saturating_sub(last_send_ms) >= DISCOVERY_INTERVAL_MS {
+                last_send_ms = now;
+                for target in &targets {
+                    let _ = sock.send_to(&beacon_bytes, target);
+                }
+                // Prune peers we have not heard from recently.
+                let mut state = inner.lock().unwrap_or_else(|e| e.into_inner());
+                let before = state.discovered.len();
+                state.discovered.retain(|_, d| {
+                    d.last_seen_ms == 0 || now.saturating_sub(d.last_seen_ms) <= DISCOVERY_TTL_MS
+                });
+                if state.discovered.len() != before {
+                    state.emit_snapshot();
+                }
+            }
+
+            if let Ok((len, src)) = sock.recv_from(&mut buf) {
+                if src.ip().is_loopback() || src.ip().is_unspecified() {
+                    continue;
+                }
+                let Ok(beacon) = serde_json::from_slice::<UdpBeacon>(&buf[..len]) else {
+                    continue;
+                };
+                if beacon.v != PROTOCOL_VERSION
+                    || beacon.p == 0
+                    || !is_valid_device_id(&beacon.id)
+                    || beacon.id == device_id
+                {
+                    continue;
+                }
+                let addr = SocketAddr::new(src.ip(), beacon.p).to_string();
+                let clean_name = sanitize_device_name(&beacon.n);
+                let seen_now = now_ms();
+
+                let (changed, should_sync) = {
+                    let mut state = inner.lock().unwrap_or_else(|e| e.into_inner());
+                    let prev = state.discovered.get(&beacon.id);
+                    let changed = match prev {
+                        Some(p) => {
+                            p.addr != addr
+                                || p.device_name != clean_name
+                                || p.vault_hash != beacon.vh
+                        }
+                        None => true,
+                    };
+                    state.discovered.insert(
+                        beacon.id.clone(),
+                        DiscoveredEntry {
+                            device_id: beacon.id.clone(),
+                            device_name: clean_name,
+                            addr,
+                            vault_hash: beacon.vh,
+                            fullname: format!("udp:{}", beacon.id),
+                            last_seen_ms: seen_now,
+                        },
+                    );
+                    if changed {
+                        state.emit_snapshot();
+                    }
+                    let should_sync = changed && state.persisted.peers.contains_key(&beacon.id);
+                    (changed, should_sync)
+                };
+                if should_sync {
+                    sync_notify.notify_one();
+                }
+                let _ = changed;
+            }
+        }
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -2243,6 +2420,7 @@ fn start_mdns(
                                 addr,
                                 vault_hash: vh,
                                 fullname,
+                                last_seen_ms: now_ms(),
                             },
                         );
                         state.emit_snapshot();
@@ -2327,7 +2505,21 @@ pub async fn lan_sync_start(
         )
     };
 
-    // Start mDNS discovery on desktop targets.
+    // Start cross-platform UDP LAN broadcast discovery (Android, iOS, desktop).
+    let udp_stop = Arc::new(AtomicBool::new(false));
+    let udp_task = start_udp_discovery(
+        Arc::clone(&inner),
+        Arc::clone(&state.sync_notify),
+        Arc::clone(&udp_stop),
+        port,
+        device_id.clone(),
+        device_name.clone(),
+        vh.clone(),
+        local_ip,
+    );
+    let udp_active = udp_task.is_some();
+
+    // Start mDNS discovery on desktop targets as a complementary channel.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let mdns_pair = start_mdns(
         Arc::clone(&inner),
@@ -2340,12 +2532,12 @@ pub async fn lan_sync_start(
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let (mdns, mdns_task, discovery_active) = match mdns_pair {
         Some((d, t)) => (Some(d), Some(t), true),
-        None => (None, None, false),
+        None => (None, None, udp_active),
     };
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let discovery_active = {
         let _ = (&device_id, &device_name);
-        false
+        udp_active
     };
 
     {
@@ -2386,7 +2578,7 @@ pub async fn lan_sync_start(
                 s.persisted
                     .peers
                     .values()
-                    .filter(|p| p.vault_hash == active_vh)
+                    .filter(|p| p.belongs_to_local_vault(active_vh))
                     .map(|p| p.device_id.clone())
                     .collect()
             };
@@ -2405,6 +2597,8 @@ pub async fn lan_sync_start(
         *guard = Some(RunningTasks {
             server,
             sync_loop,
+            udp_stop,
+            udp_task,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             mdns,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -2549,6 +2743,28 @@ pub async fn lan_sync_remove_peer(
 }
 
 #[tauri::command]
+pub async fn lan_sync_default_root(app: AppHandle, vault_id: String) -> Result<String, String> {
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("App data dir unavailable: {e}"))?;
+    let safe_id: String = vault_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(48)
+        .collect();
+    let folder = if safe_id.is_empty() {
+        "default-vault".to_string()
+    } else {
+        safe_id
+    };
+    let path = base.join("lan-sync-vaults").join(folder);
+    fs::create_dir_all(&path).map_err(|e| format!("Could not prepare sync folder: {e}"))?;
+    let canonical = path.canonicalize().unwrap_or(path);
+    Ok(canonical.to_string_lossy().to_string())
+}
+
+#[tauri::command]
 pub async fn lan_sync_rename_device(
     app: AppHandle,
     state: tauri::State<'_, LanSyncState>,
@@ -2669,10 +2885,10 @@ mod tests {
 
     #[test]
     fn pin_and_session_key_derivation_deterministic() {
-        let k1 = derive_pin_key("482 917", "abcd").unwrap();
-        let k2 = derive_pin_key("482917", "abcd").unwrap();
+        let k1 = derive_pin_key("482 917").unwrap();
+        let k2 = derive_pin_key("482917").unwrap();
         assert_eq!(k1, k2);
-        let k3 = derive_pin_key("111111", "abcd").unwrap();
+        let k3 = derive_pin_key("111111").unwrap();
         assert_ne!(k1, k3);
 
         let n1 = [1u8; 32];
