@@ -27,7 +27,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { isAutoUpdaterAvailable, type UpdateStatus } from "@/lib/auto-updater";
+import { SettingsUpdatesPanel } from "@/components/workspace/settings-updates-panel";
+import { type UpdateStatus } from "@/lib/auto-updater";
 import {
   isOriginStoragePersisted,
   type ModusGlobalConfig,
@@ -81,7 +82,9 @@ export function VaultSettingsDialog({
 }: VaultSettingsDialogProps) {
   const { setTheme } = useTheme();
   const effective = resolveEffectiveSettings(config);
-  const [activeScope, setActiveScope] = React.useState<"project" | "global">("project");
+  const [activeScope, setActiveScope] = React.useState<"project" | "global" | "updates">(
+    "project",
+  );
   const [nameDraft, setNameDraft] = React.useState<string | null>(null);
   const [pathDraft, setPathDraft] = React.useState<string | null>(null);
   const [isSubmitting, setSubmitting] = React.useState(false);
@@ -243,7 +246,9 @@ export function VaultSettingsDialog({
               <DialogDescription className="truncate text-xs">
                 {activeScope === "project"
                   ? `Project rules in ${config.vaultName}/.modus/config.json`
-                  : "Global browser preferences across all vaults"}
+                  : activeScope === "global"
+                    ? "Global browser preferences across all vaults"
+                    : "Current version, release notes, and automatic desktop updates"}
               </DialogDescription>
             </div>
           </div>
@@ -252,13 +257,19 @@ export function VaultSettingsDialog({
             <DropdownMenuTrigger
               aria-label={
                 activeScope === "project"
-                  ? `Project: ${config.vaultName} — Select settings scope`
-                  : "Global: Browser — Select settings scope"
+                  ? `Project: ${config.vaultName} — Select settings section`
+                  : activeScope === "global"
+                    ? "Global: Browser — Select settings section"
+                    : "Updates & Version — Select settings section"
               }
               className="inline-flex h-8 shrink-0 cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground transition-colors outline-none hover:bg-surface/80 focus-visible:ring-2 focus-visible:ring-brand-purple"
             >
               <span className="max-w-44 truncate">
-                {activeScope === "project" ? `Project: ${config.vaultName}` : "Global: Browser"}
+                {activeScope === "project"
+                  ? `Project: ${config.vaultName}`
+                  : activeScope === "global"
+                    ? "Global: Browser"
+                    : "Updates & Version"}
               </span>
               <PikaIcon
                 icon={ChevronDownIcon}
@@ -313,12 +324,95 @@ export function VaultSettingsDialog({
                   />
                 )}
               </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  setActiveScope("updates");
+                  setStatusMessage(null);
+                }}
+                className="flex cursor-pointer items-center justify-between gap-2 px-2 py-1.5"
+              >
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-medium text-foreground">
+                    Updates &amp; Version
+                  </div>
+                  <div className="truncate font-mono text-[11px] text-muted-foreground">
+                    Changelog &amp; auto-update
+                  </div>
+                </div>
+                {activeScope === "updates" && (
+                  <PikaIcon
+                    icon={CheckTickCircleIcon}
+                    className="size-4 shrink-0 text-brand-purple"
+                    aria-hidden="true"
+                  />
+                )}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </DialogHeader>
 
+        {/* Quick 3-tab section switcher */}
+        <div
+          role="tablist"
+          aria-label="Settings sections"
+          className="inline-flex w-fit items-center gap-1 rounded-lg border border-border/80 bg-surface/60 p-1"
+        >
+          {(
+            [
+              { id: "project", label: "Project" },
+              { id: "global", label: "Global" },
+              { id: "updates", label: "Updates & Version" },
+            ] as const
+          ).map((tab) => {
+            const selected = activeScope === tab.id;
+            const hasUpdateDot =
+              tab.id === "updates" &&
+              (updateStatus?.phase === "ready" || updateStatus?.phase === "available");
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => {
+                  setActiveScope(tab.id);
+                  setStatusMessage(null);
+                }}
+                className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple ${
+                  selected
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <span>{tab.label}</span>
+                {hasUpdateDot && (
+                  <span
+                    className="size-1.5 rounded-full bg-brand-purple"
+                    aria-label="Update available"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
         <div className="flex flex-col justify-between gap-3 pt-1 sm:min-h-[404px]">
-          {activeScope === "project" ? (
+          {activeScope === "updates" ? (
+            <SettingsUpdatesPanel
+              autoCheckUpdates={globalConfig.autoCheckUpdates}
+              onToggleAutoCheck={(checked) =>
+                applyGlobalPatch(
+                  { autoCheckUpdates: checked },
+                  checked
+                    ? "Enabled automatic desktop update checks."
+                    : "Disabled automatic desktop update checks.",
+                )
+              }
+              updateStatus={updateStatus}
+              onCheckForUpdates={onCheckForUpdates}
+              onRestartAndUpdate={onRestartAndUpdate}
+            />
+          ) : activeScope === "project" ? (
             <>
               <div className="flex flex-col gap-3">
                 {/* Compact Vault Identity Bar */}
@@ -681,82 +775,28 @@ export function VaultSettingsDialog({
                     />
                   </div>
 
-                  {isAutoUpdaterAvailable() && (
-                    <div className="flex flex-col gap-2.5 border-t border-border/70 pt-2.5">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex flex-col">
-                          <Label
-                            htmlFor="settings-auto-updates"
-                            className="cursor-pointer text-xs font-medium text-foreground"
-                          >
-                            Automatically Download Updates
-                          </Label>
-                          <span className="text-[11px] text-muted-foreground">
-                            Downloads signed desktop releases in the background and prompts to
-                            restart safely.
-                          </span>
-                        </div>
-                        <Switch
-                          id="settings-auto-updates"
-                          checked={globalConfig.autoCheckUpdates}
-                          onCheckedChange={(checked) =>
-                            applyGlobalPatch(
-                              { autoCheckUpdates: checked },
-                              checked
-                                ? "Enabled automatic desktop update checks."
-                                : "Disabled automatic desktop update checks.",
-                            )
-                          }
-                        />
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] text-muted-foreground">
-                          {updateStatus?.phase === "checking"
-                            ? "Checking for updates…"
-                            : updateStatus?.phase === "up-to-date"
-                              ? "You're on the latest version."
-                              : updateStatus?.phase === "downloading"
-                                ? `Downloading v${updateStatus.version}${
-                                    updateStatus.progress !== null
-                                      ? ` (${updateStatus.progress}%)`
-                                      : "…"
-                                  }`
-                                : updateStatus?.phase === "ready"
-                                  ? `Threadboard v${updateStatus.version} is ready to install.`
-                                  : updateStatus?.phase === "error"
-                                    ? updateStatus.message
-                                    : "Checks signed GitHub Releases automatically."}
-                        </span>
-                        {updateStatus?.phase === "ready" && onRestartAndUpdate ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={onRestartAndUpdate}
-                            className="h-8 rounded-md bg-brand-purple px-3 text-xs text-brand-purple-foreground hover:bg-brand-purple/90"
-                          >
-                            Restart to update
-                          </Button>
-                        ) : (
-                          onCheckForUpdates && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              disabled={
-                                updateStatus?.phase === "checking" ||
-                                updateStatus?.phase === "downloading"
-                              }
-                              onClick={onCheckForUpdates}
-                              className="h-8 text-xs"
-                            >
-                              Check for updates
-                            </Button>
-                          )
-                        )}
-                      </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-2.5">
+                    <div className="flex flex-col">
+                      <span className="text-xs font-medium text-foreground">
+                        Updates &amp; Version
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        View git changelog notes, check for updates, and manage auto-download.
+                      </span>
                     </div>
-                  )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setActiveScope("updates");
+                        setStatusMessage(null);
+                      }}
+                      className="h-8 text-xs"
+                    >
+                      Open Updates
+                    </Button>
+                  </div>
                 </div>
 
                 {/* Origin Storage & Sync */}

@@ -195,6 +195,12 @@ export default function AppEntryPage() {
     fs.writeFileSync(rootPagePath, appEntryPage);
   }
 
+  // Refresh embedded git changelog JSON so the desktop Updates & Version page stays current.
+  const changelogScript = path.join(ROOT, "scripts", "generate-changelog.mjs");
+  if (fs.existsSync(changelogScript)) {
+    spawnSync(process.execPath, [changelogScript], { cwd: ROOT, stdio: "inherit" });
+  }
+
   const nextBin = path.join(ROOT, "node_modules", "next", "dist", "bin", "next");
   const result = spawnSync(process.execPath, [nextBin, "build"], {
     cwd: ROOT,
