@@ -18,6 +18,7 @@ import { Switch } from "@/components/ui/switch";
 import { SettingsUpdatesPanel } from "@/components/workspace/settings-updates-panel";
 import { type UpdateStatus } from "@/lib/auto-updater";
 import {
+  CONFIG_DISPLAY_PATH,
   isOriginStoragePersisted,
   type ModusGlobalConfig,
   type ModusVaultConfig,
@@ -60,33 +61,103 @@ const SETTINGS_SECTIONS: ReadonlyArray<{
 }> = [
   {
     id: "vault",
-    label: "Vault settings",
-    description: "Identity, theme, page width, and saved vault defaults",
+    label: "Vault",
+    description: "Identity, theme, page width, and saved defaults for this vault.",
     icon: FolderIcon,
   },
   {
     id: "editor",
-    label: "Editor settings",
-    description: "Line numbers, typography, auto-save timing, and editor chrome",
+    label: "Editor",
+    description: "Line numbers, typography, auto-save timing, and writing rails.",
     icon: PencilEditIcon,
   },
   {
     id: "general",
     label: "General",
-    description: "Browser cache, confirmations, onboarding, and disk access",
+    description: "Local cache, safety prompts, onboarding, and disk access.",
     icon: Settings01Icon,
   },
   {
     id: "updates",
-    label: "Updates & version",
-    description: "Current version, release notes, and automatic desktop updates",
+    label: "Updates & Version",
+    description: "Installed version, release notes, and signed desktop updates.",
     icon: RefreshIcon,
   },
 ];
 
+function SettingRow({
+  label,
+  htmlFor,
+  description,
+  control,
+}: {
+  label: string;
+  htmlFor?: string;
+  description: React.ReactNode;
+  control: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {htmlFor ? (
+          <Label htmlFor={htmlFor} className="cursor-pointer text-[13px] font-medium text-foreground">
+            {label}
+          </Label>
+        ) : (
+          <span className="text-[13px] font-medium text-foreground">{label}</span>
+        )}
+        <p className="max-w-[54ch] text-xs leading-relaxed text-muted-foreground text-pretty">
+          {description}
+        </p>
+      </div>
+      <div className="shrink-0">{control}</div>
+    </div>
+  );
+}
+
+function SegmentedControl<T extends string | number>({
+  legend,
+  options,
+  value,
+  onChange,
+}: {
+  legend: string;
+  options: ReadonlyArray<{ value: T; label: string }>;
+  value: T;
+  onChange: (next: T) => void;
+}) {
+  return (
+    <fieldset className="flex items-center gap-0">
+      <legend className="sr-only">{legend}</legend>
+      <div className="inline-flex items-center gap-0.5 rounded-lg bg-surface p-1">
+        {options.map((opt) => {
+          const active = value === opt.value;
+          return (
+            <button
+              key={String(opt.value)}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChange(opt.value)}
+              className={cn(
+                "min-h-7 cursor-pointer rounded-md px-3 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple motion-reduce:transition-none pointer-coarse:min-h-10",
+                active
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
 /**
- * Full-page categorized Settings workspace view replacing the modal popup.
- * Hosts Vault settings, Editor settings (including line numbers), General, and Updates & Version.
+ * Full-page categorized Settings workspace view.
+ * Built as a calm Operate surface: open hairline rows, restrained brand accent,
+ * visible labels, consistent spacing, and clear light/dark parity.
  */
 export function VaultSettingsView({
   config,
@@ -119,6 +190,8 @@ export function VaultSettingsView({
   const overrideCount = Object.keys(config.overrides).length;
   const hasUpdateDot =
     updateStatus?.phase === "ready" || updateStatus?.phase === "available";
+  const identityDirty =
+    resolvedPathDraft.trim() !== config.vaultPath || resolvedNameDraft.trim() !== config.vaultName;
 
   React.useEffect(() => {
     let cancelled = false;
@@ -164,7 +237,7 @@ export function VaultSettingsView({
     const cleanName = resolvedNameDraft.trim();
     const cleanPath = resolvedPathDraft.trim();
     if (!cleanPath && !cleanName) return;
-    if (cleanPath === config.vaultPath && cleanName === config.vaultName) return;
+    if (!identityDirty) return;
     setSubmitting(true);
     setError(null);
     setStatusMessage(null);
@@ -173,7 +246,7 @@ export function VaultSettingsView({
       onConfigUpdated(next);
       setNameDraft(null);
       setPathDraft(null);
-      setStatusMessage("Updated vault identity in .modus/config.json.");
+      setStatusMessage(`Updated vault identity in ${CONFIG_DISPLAY_PATH}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update vault metadata.");
     } finally {
@@ -188,7 +261,7 @@ export function VaultSettingsView({
     try {
       const next = await saveCurrentAsVaultDefaults();
       onConfigUpdated(next);
-      setStatusMessage("Saved current preferences as permanent Vault Defaults.");
+      setStatusMessage("Saved current settings as vault defaults.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save vault defaults.");
     } finally {
@@ -204,7 +277,7 @@ export function VaultSettingsView({
       const next = await resetConfigOverrides();
       setTheme(next.defaults.theme);
       onConfigUpdated(next);
-      setStatusMessage("Reverted overrides back to this vault's saved defaults.");
+      setStatusMessage("Reverted overrides to vault defaults.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to reset vault settings.");
     } finally {
@@ -246,36 +319,45 @@ export function VaultSettingsView({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6 sm:px-8 sm:py-8">
-      {/* Top navigation header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
-        <div className="flex min-w-0 items-center gap-3">
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">
+      {/* Minimal header — single title level, zero duplicate breadcrumbs */}
+      <header className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2.5">
           <Button
             type="button"
             variant="ghost"
             size="sm"
             onClick={onBack}
-            className="h-8 gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground hover:text-foreground"
+            className="h-8 gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:text-foreground pointer-coarse:min-h-10"
           >
             <PikaIcon icon={ArrowLeftIcon} className="size-3.5" aria-hidden="true" />
             <span>Back</span>
           </Button>
-          <div className="min-w-0">
-            <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-              Settings
-            </h1>
-            <p className="truncate text-xs text-muted-foreground">
-              {config.vaultName} · {activeMeta.label}
-            </p>
-          </div>
+          <span className="h-4 w-px bg-border" aria-hidden="true" />
+          <h1 className="truncate font-heading text-lg font-semibold tracking-[-0.02em] text-foreground">
+            Settings
+          </h1>
+          <span className="hidden truncate rounded-md bg-surface px-2 py-0.5 text-[11px] font-medium text-muted-foreground sm:inline-flex">
+            {config.vaultName}
+          </span>
+        </div>
+
+        <div className="min-h-5 shrink-0 text-right text-xs">
+          {error ? (
+            <span role="alert" className="text-destructive">
+              {error}
+            </span>
+          ) : statusMessage ? (
+            <output className="text-brand-purple">{statusMessage}</output>
+          ) : null}
         </div>
       </header>
 
-      <div className="flex flex-col gap-6 md:flex-row md:items-start md:gap-8">
-        {/* Category navigation rail */}
+      <div className="flex flex-col gap-6 md:flex-row md:items-start md:gap-10">
+        {/* Category navigation rail — clean tint, no ghost border+shadow */}
         <nav
           aria-label="Settings categories"
-          className="flex gap-1 overflow-x-auto pb-1 md:sticky md:top-6 md:w-56 md:shrink-0 md:flex-col md:overflow-visible md:pb-0"
+          className="flex gap-1 overflow-x-auto border-b border-border/70 pb-3 md:sticky md:top-6 md:w-52 md:shrink-0 md:flex-col md:overflow-visible md:border-b-0 md:pb-0"
         >
           {SETTINGS_SECTIONS.map((item) => {
             const active = section === item.id;
@@ -290,15 +372,15 @@ export function VaultSettingsView({
                   setStatusMessage(null);
                 }}
                 className={cn(
-                  "flex h-9 shrink-0 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-left text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple md:w-full",
+                  "flex h-9 shrink-0 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple motion-reduce:transition-none md:w-full pointer-coarse:min-h-10",
                   active
-                    ? "bg-surface text-foreground shadow-xs ring-1 ring-border/70"
-                    : "text-muted-foreground hover:bg-surface/60 hover:text-foreground",
+                    ? "bg-surface font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-surface/55 hover:text-foreground",
                 )}
               >
                 <PikaIcon
                   icon={item.icon}
-                  className={cn("size-3.5 shrink-0", active && "text-brand-purple")}
+                  className={cn("size-4 shrink-0", active && "text-brand-purple")}
                   aria-hidden="true"
                 />
                 <span className="flex-1 truncate">{item.label}</span>
@@ -313,130 +395,136 @@ export function VaultSettingsView({
           })}
         </nav>
 
-        {/* Active category content */}
-        <div className="flex min-w-0 flex-1 flex-col gap-4">
-          <div className="flex flex-col gap-0.5">
-            <h2 className="font-heading text-base font-semibold text-foreground">
+        {/* Active category — calm hairline-divided rows (no card soup) */}
+        <section
+          aria-labelledby={`settings-heading-${section}`}
+          className="flex min-w-0 flex-1 flex-col"
+        >
+          <div className="border-b border-border/70 pb-3.5">
+            <h2
+              id={`settings-heading-${section}`}
+              className="font-heading text-base font-semibold tracking-[-0.015em] text-foreground"
+            >
               {activeMeta.label}
             </h2>
-            <p className="text-xs text-muted-foreground">{activeMeta.description}</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              {activeMeta.description}
+            </p>
           </div>
 
           {section === "vault" && (
-            <div className="flex flex-col gap-4">
-              {/* Vault Identity */}
+            <div className="flex flex-col divide-y divide-border/70">
+              {/* Vault identity form with visible labels */}
               <form
                 onSubmit={handleSavePath}
                 aria-busy={isSubmitting}
-                className="flex flex-col gap-3 rounded-xl border border-border/80 bg-card p-4"
+                className="flex flex-col gap-3 py-5"
               >
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-xs font-medium text-foreground">Vault identity</span>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1.5">
+                    <Label
+                      htmlFor="settings-vault-name"
+                      className="text-xs font-medium text-foreground"
+                    >
+                      Vault name
+                    </Label>
+                    <Input
+                      id="settings-vault-name"
+                      name="vaultName"
+                      required
+                      minLength={1}
+                      value={resolvedNameDraft}
+                      onChange={(e) => setNameDraft(e.target.value)}
+                      placeholder="My vault"
+                      className="h-9 bg-background text-xs"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label
+                      htmlFor="settings-vault-path"
+                      className="text-xs font-medium text-foreground"
+                    >
+                      Location label
+                    </Label>
+                    <Input
+                      id="settings-vault-path"
+                      name="vaultPathLabel"
+                      required
+                      minLength={1}
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      value={resolvedPathDraft}
+                      onChange={(e) => setPathDraft(e.target.value)}
+                      placeholder="local://Vault"
+                      className="h-9 bg-background font-mono text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                   <span className="text-[11px] text-muted-foreground">
-                    Stored in <code className="font-mono">.modus/config.json</code> inside this
+                    Saved in <code className="font-mono">{CONFIG_DISPLAY_PATH}</code> inside this
                     vault.
                   </span>
-                </div>
-                <div className="grid gap-2.5 sm:grid-cols-[1fr_1fr_auto]">
-                  <Input
-                    id="settings-vault-name"
-                    name="vaultName"
-                    aria-label="Vault name"
-                    required
-                    minLength={1}
-                    value={resolvedNameDraft}
-                    onChange={(e) => setNameDraft(e.target.value)}
-                    placeholder="Vault name"
-                    className="h-9 bg-background text-xs"
-                  />
-                  <Input
-                    id="settings-vault-path"
-                    name="vaultPathLabel"
-                    aria-label="Vault display label"
-                    required
-                    minLength={1}
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    value={resolvedPathDraft}
-                    onChange={(e) => setPathDraft(e.target.value)}
-                    placeholder="local://Vault"
-                    className="h-9 bg-background font-mono text-xs"
-                  />
                   <Button
                     type="submit"
                     size="sm"
-                    variant="outline"
-                    disabled={
-                      isSubmitting ||
-                      (resolvedPathDraft.trim() === config.vaultPath &&
-                        resolvedNameDraft.trim() === config.vaultName)
-                    }
-                    className="h-9 px-3.5 text-xs"
+                    disabled={isSubmitting || !identityDirty}
+                    className={cn(
+                      "h-8 rounded-lg px-3.5 text-xs pointer-coarse:min-h-10",
+                      identityDirty &&
+                        "bg-brand-purple text-brand-purple-foreground hover:bg-brand-purple/90",
+                    )}
+                    variant={identityDirty ? "default" : "outline"}
                   >
-                    {isSubmitting ? "Saving…" : "Update"}
+                    {isSubmitting ? "Saving…" : "Save identity"}
                   </Button>
                 </div>
               </form>
 
-              {/* Vault Appearance */}
-              <div className="grid gap-4 rounded-xl border border-border/80 bg-card p-4 sm:grid-cols-2">
-                <fieldset className="flex flex-col gap-1.5">
-                  <legend className="mb-1 text-xs font-medium text-foreground">Theme</legend>
-                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-surface p-1">
-                    {(["system", "light", "dark"] as const).map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        aria-pressed={effective.theme === t}
-                        onClick={() => void applyOverride("theme", t)}
-                        className={cn(
-                          "min-h-8 cursor-pointer rounded-md px-2 text-xs font-medium capitalize transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple",
-                          effective.theme === t
-                            ? "bg-brand-purple text-brand-purple-foreground"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {t}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
+              <SettingRow
+                label="Theme"
+                description="Choose light, dark, or match your system appearance."
+                control={
+                  <SegmentedControl
+                    legend="Theme"
+                    value={effective.theme}
+                    onChange={(next) => void applyOverride("theme", next)}
+                    options={[
+                      { value: "system", label: "System" },
+                      { value: "light", label: "Light" },
+                      { value: "dark", label: "Dark" },
+                    ]}
+                  />
+                }
+              />
 
-                <fieldset className="flex flex-col gap-1.5">
-                  <legend className="mb-1 text-xs font-medium text-foreground">Page width</legend>
-                  <div className="grid grid-cols-2 gap-1 rounded-lg bg-surface p-1">
-                    {(["readable", "wide"] as const).map((w) => (
-                      <button
-                        key={w}
-                        type="button"
-                        aria-pressed={effective.editorWidth === w}
-                        onClick={() => void applyOverride("editorWidth", w)}
-                        className={cn(
-                          "min-h-8 cursor-pointer rounded-md px-2 text-xs font-medium capitalize transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple",
-                          effective.editorWidth === w
-                            ? "bg-brand-purple text-brand-purple-foreground"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {w}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-              </div>
+              <SettingRow
+                label="Page width"
+                description="Comfortable reading measure or edge-to-edge wide canvas for notes."
+                control={
+                  <SegmentedControl
+                    legend="Page width"
+                    value={effective.editorWidth}
+                    onChange={(next) => void applyOverride("editorWidth", next)}
+                    options={[
+                      { value: "readable", label: "Readable" },
+                      { value: "wide", label: "Wide" },
+                    ]}
+                  />
+                }
+              />
 
-              {/* Vault Defaults & Reset */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-surface/50 p-4">
+              <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-xs font-medium text-foreground">
+                  <span className="text-[13px] font-medium text-foreground">
                     Defaults &amp; overrides
                   </span>
-                  <span className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground tabular-nums">
                     {overrideCount > 0
                       ? `${overrideCount} active ${overrideCount === 1 ? "override" : "overrides"} on this vault.`
-                      : "Using this vault's saved defaults."}
-                  </span>
+                      : "Matches this vault's saved defaults."}
+                  </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
@@ -445,7 +533,7 @@ export function VaultSettingsView({
                     variant="outline"
                     disabled={isSubmitting}
                     onClick={() => void handleSaveAsDefaults()}
-                    className="h-8 text-xs"
+                    className="h-8 text-xs pointer-coarse:min-h-10"
                   >
                     Save as defaults
                   </Button>
@@ -455,7 +543,7 @@ export function VaultSettingsView({
                     variant="outline"
                     disabled={isSubmitting || overrideCount === 0}
                     onClick={() => void handleReset()}
-                    className="h-8 text-xs"
+                    className="h-8 text-xs pointer-coarse:min-h-10"
                   >
                     Revert overrides
                   </Button>
@@ -465,9 +553,9 @@ export function VaultSettingsView({
                     variant="ghost"
                     disabled={isSubmitting}
                     onClick={() => void handleRestoreFactory()}
-                    className="h-8 text-xs text-muted-foreground hover:text-foreground"
+                    className="h-8 text-xs text-muted-foreground hover:text-foreground pointer-coarse:min-h-10"
                   >
-                    Restore factory
+                    Factory reset
                   </Button>
                 </div>
               </div>
@@ -475,22 +563,12 @@ export function VaultSettingsView({
           )}
 
           {section === "editor" && (
-            <div className="flex flex-col gap-4">
-              {/* Display & Line Numbers */}
-              <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-card p-4">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex flex-col">
-                    <Label
-                      htmlFor="settings-show-line-numbers"
-                      className="cursor-pointer text-xs font-medium text-foreground"
-                    >
-                      Show line numbers
-                    </Label>
-                    <span className="text-[11px] text-muted-foreground">
-                      Displays subtle line numbers in both the visual block editor and Markdown
-                      source view.
-                    </span>
-                  </div>
+            <div className="flex flex-col divide-y divide-border/70">
+              <SettingRow
+                htmlFor="settings-show-line-numbers"
+                label="Show line numbers"
+                description="Displays a subtle monospace gutter in both the block editor and Markdown source view."
+                control={
                   <Switch
                     id="settings-show-line-numbers"
                     checked={effective.showLineNumbers}
@@ -498,136 +576,183 @@ export function VaultSettingsView({
                       void applyOverride(
                         "showLineNumbers",
                         checked,
-                        checked ? "Enabled line numbers in editors." : "Hidden line numbers.",
+                        checked ? "Line numbers enabled." : "Line numbers hidden.",
                       )
                     }
                   />
-                </div>
+                }
+              />
 
-                <div className="flex items-center justify-between gap-4 border-t border-border/70 pt-3">
-                  <div className="flex flex-col">
-                    <Label
-                      htmlFor="settings-show-outline"
-                      className="cursor-pointer text-xs font-medium text-foreground"
-                    >
-                      Outline panel
-                    </Label>
-                    <span className="text-[11px] text-muted-foreground">
-                      Show headings navigation and document structure rail.
-                    </span>
-                  </div>
+              <SettingRow
+                htmlFor="settings-show-outline"
+                label="Outline panel"
+                description="Show headings navigation and the right-edge block tracker rail."
+                control={
                   <Switch
                     id="settings-show-outline"
                     checked={effective.showOutline}
                     onCheckedChange={(checked) => void applyOverride("showOutline", checked)}
                   />
-                </div>
+                }
+              />
 
-                <div className="flex items-center justify-between gap-4 border-t border-border/70 pt-3">
-                  <div className="flex flex-col">
-                    <Label
-                      htmlFor="settings-show-word-count"
-                      className="cursor-pointer text-xs font-medium text-foreground"
-                    >
-                      Word count &amp; stats
-                    </Label>
-                    <span className="text-[11px] text-muted-foreground">
-                      Show word counts in the top editor stats strip.
-                    </span>
-                  </div>
+              <SettingRow
+                htmlFor="settings-show-word-count"
+                label="Word count & stats"
+                description="Display live word counts and reading info in the editor toolbar."
+                control={
                   <Switch
                     id="settings-show-word-count"
                     checked={effective.showWordCount}
                     onCheckedChange={(checked) => void applyOverride("showWordCount", checked)}
                   />
-                </div>
-              </div>
+                }
+              />
 
-              {/* Typography & Saving */}
-              <div className="grid gap-4 rounded-xl border border-border/80 bg-card p-4 sm:grid-cols-2">
-                <fieldset className="flex flex-col gap-1.5">
-                  <legend className="mb-1 text-xs font-medium text-foreground">Font family</legend>
-                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-surface p-1">
-                    {(["sans", "serif", "mono"] as const).map((f) => (
-                      <button
-                        key={f}
-                        type="button"
-                        aria-pressed={effective.fontStyle === f}
-                        onClick={() => void applyOverride("fontStyle", f)}
-                        className={cn(
-                          "min-h-8 cursor-pointer rounded-md px-2 text-xs font-medium capitalize transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple",
-                          effective.fontStyle === f
-                            ? "bg-brand-purple text-brand-purple-foreground"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {f}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
+              <SettingRow
+                label="Font family"
+                description="Default typeface for new and unstyled notes in this vault."
+                control={
+                  <SegmentedControl
+                    legend="Font family"
+                    value={effective.fontStyle}
+                    onChange={(next) => void applyOverride("fontStyle", next)}
+                    options={[
+                      { value: "sans", label: "Sans" },
+                      { value: "serif", label: "Serif" },
+                      { value: "mono", label: "Mono" },
+                    ]}
+                  />
+                }
+              />
 
-                <fieldset className="flex flex-col gap-1.5">
-                  <legend className="mb-1 text-xs font-medium text-foreground">Font size</legend>
-                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-surface p-1">
-                    {(["sm", "md", "lg"] as const).map((sz) => (
-                      <button
-                        key={sz}
-                        type="button"
-                        aria-pressed={effective.fontSize === sz}
-                        onClick={() => void applyOverride("fontSize", sz)}
-                        className={cn(
-                          "min-h-8 cursor-pointer rounded-md px-2 text-xs font-medium uppercase transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple",
-                          effective.fontSize === sz
-                            ? "bg-brand-purple text-brand-purple-foreground"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {sz}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
+              <SettingRow
+                label="Font size"
+                description="Base reading scale inside the block editor."
+                control={
+                  <SegmentedControl
+                    legend="Font size"
+                    value={effective.fontSize}
+                    onChange={(next) => void applyOverride("fontSize", next)}
+                    options={[
+                      { value: "sm", label: "Small" },
+                      { value: "md", label: "Medium" },
+                      { value: "lg", label: "Large" },
+                    ]}
+                  />
+                }
+              />
 
-                <fieldset className="flex flex-col gap-1.5 sm:col-span-2">
-                  <legend className="mb-1 text-xs font-medium text-foreground">
-                    Auto-save delay
-                  </legend>
-                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-surface p-1">
-                    {([300, 600, 1500] as const).map((ms) => (
-                      <button
-                        key={ms}
-                        type="button"
-                        aria-pressed={effective.autoSaveMs === ms}
-                        onClick={() => void applyOverride("autoSaveMs", ms)}
-                        className={cn(
-                          "min-h-8 cursor-pointer rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-brand-purple",
-                          effective.autoSaveMs === ms
-                            ? "bg-brand-purple text-brand-purple-foreground"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {ms < 1000 ? `${ms}ms` : `${ms / 1000}s`}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-              </div>
+              <SettingRow
+                label="Auto-save delay"
+                description="How long to wait after your last keystroke before writing to disk."
+                control={
+                  <SegmentedControl
+                    legend="Auto-save delay"
+                    value={effective.autoSaveMs}
+                    onChange={(next) => void applyOverride("autoSaveMs", next)}
+                    options={[
+                      { value: 300, label: "300ms" },
+                      { value: 600, label: "600ms" },
+                      { value: 1500, label: "1.5s" },
+                    ]}
+                  />
+                }
+              />
             </div>
           )}
 
           {section === "general" && (
-            <div className="flex flex-col gap-4">
-              <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-card p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-col">
-                    <span className="text-xs font-medium text-foreground">
-                      Welcome &amp; onboarding wizard
+            <div className="flex flex-col divide-y divide-border/70">
+              <SettingRow
+                htmlFor="settings-browser-cache-page"
+                label="Persistent browser cache"
+                description="Keep an IndexedDB snapshot so pages open instantly across reloads."
+                control={
+                  <Switch
+                    id="settings-browser-cache-page"
+                    checked={globalConfig.rememberVaultCacheInBrowser}
+                    onCheckedChange={(checked) =>
+                      applyGlobalPatch(
+                        { rememberVaultCacheInBrowser: checked },
+                        checked ? "Browser vault cache enabled." : "Browser vault cache disabled.",
+                      )
+                    }
+                  />
+                }
+              />
+
+              <SettingRow
+                htmlFor="settings-confirm-delete-page"
+                label="Confirm before deleting"
+                description="Ask for confirmation before removing pages or folders from disk."
+                control={
+                  <Switch
+                    id="settings-confirm-delete-page"
+                    checked={globalConfig.confirmBeforeDelete}
+                    onCheckedChange={(checked) =>
+                      applyGlobalPatch(
+                        { confirmBeforeDelete: checked },
+                        "Delete confirmation preference updated.",
+                      )
+                    }
+                  />
+                }
+              />
+
+              <SettingRow
+                label="Origin storage & disk access"
+                description={
+                  <>
+                    Storage:{" "}
+                    <span className="font-medium text-foreground">
+                      {originPersisted === null
+                        ? "Checking…"
+                        : originPersisted
+                          ? "Persisted"
+                          : "Standard"}
                     </span>
-                    <span className="text-[11px] text-muted-foreground">
-                      Reopen the setup flow to switch or reconnect a local vault folder.
+                    {" · "}
+                    Disk:{" "}
+                    <span className="font-medium text-foreground">
+                      {vaultState.syncSource === "browser-cache"
+                        ? "Browser cache"
+                        : vaultState.permissionState === "granted"
+                          ? "Live read/write"
+                          : "Read/prompt"}
                     </span>
+                  </>
+                }
+                control={
+                  <div className="flex flex-wrap items-center gap-2">
+                    {vaultState.syncSource === "browser-cache" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={onSyncDisk}
+                        className="h-8 rounded-lg bg-brand-purple px-3 text-xs text-brand-purple-foreground hover:bg-brand-purple/90 pointer-coarse:min-h-10"
+                      >
+                        Authorize &amp; sync
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isSubmitting || originPersisted === true}
+                      onClick={() => void handleEnableOriginPersistence()}
+                      className="h-8 text-xs pointer-coarse:min-h-10"
+                    >
+                      {originPersisted ? "Persisted" : "Persist storage"}
+                    </Button>
                   </div>
+                }
+              />
+
+              <SettingRow
+                label="Welcome & onboarding"
+                description="Reopen the setup wizard to switch vaults or reconnect a local folder."
+                control={
                   <Button
                     type="button"
                     size="sm"
@@ -636,140 +761,34 @@ export function VaultSettingsView({
                       resetOnboardingState();
                       onOpenOnboarding();
                     }}
-                    className="h-8 text-xs"
+                    className="h-8 text-xs pointer-coarse:min-h-10"
                   >
                     Open setup
                   </Button>
-                </div>
-
-                <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-3">
-                  <div className="flex flex-col">
-                    <Label
-                      htmlFor="settings-browser-cache-page"
-                      className="cursor-pointer text-xs font-medium text-foreground"
-                    >
-                      Persistent browser vault cache
-                    </Label>
-                    <span className="text-[11px] text-muted-foreground">
-                      Loads IndexedDB snapshots immediately across navigation and reloads.
-                    </span>
-                  </div>
-                  <Switch
-                    id="settings-browser-cache-page"
-                    checked={globalConfig.rememberVaultCacheInBrowser}
-                    onCheckedChange={(checked) =>
-                      applyGlobalPatch(
-                        { rememberVaultCacheInBrowser: checked },
-                        checked
-                          ? "Enabled seamless browser vault cache."
-                          : "Disabled browser vault cache.",
-                      )
-                    }
-                  />
-                </div>
-
-                <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-3">
-                  <div className="flex flex-col">
-                    <Label
-                      htmlFor="settings-confirm-delete-page"
-                      className="cursor-pointer text-xs font-medium text-foreground"
-                    >
-                      Confirm before deleting pages &amp; folders
-                    </Label>
-                    <span className="text-[11px] text-muted-foreground">
-                      Global delete safety prompt across every vault.
-                    </span>
-                  </div>
-                  <Switch
-                    id="settings-confirm-delete-page"
-                    checked={globalConfig.confirmBeforeDelete}
-                    onCheckedChange={(checked) =>
-                      applyGlobalPatch(
-                        { confirmBeforeDelete: checked },
-                        "Updated global delete confirmation preference.",
-                      )
-                    }
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-surface/50 p-4">
-                <div className="flex flex-col gap-0.5 text-xs">
-                  <span className="font-medium text-foreground">
-                    Origin storage &amp; disk access
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">
-                    Origin:{" "}
-                    <strong className="font-mono text-foreground">
-                      {originPersisted === null
-                        ? "Checking…"
-                        : originPersisted
-                          ? "Persisted"
-                          : "Standard"}
-                    </strong>{" "}
-                    · Sync:{" "}
-                    <strong className="font-mono text-foreground">
-                      {vaultState.syncSource === "browser-cache"
-                        ? "Browser cache"
-                        : vaultState.permissionState === "granted"
-                          ? "Live read/write"
-                          : "Read/prompt"}
-                    </strong>
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {vaultState.syncSource === "browser-cache" && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={onSyncDisk}
-                      className="h-8 rounded-lg bg-brand-purple px-3 text-xs text-brand-purple-foreground hover:bg-brand-purple/90"
-                    >
-                      Authorize &amp; sync
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={isSubmitting || originPersisted === true}
-                    onClick={() => void handleEnableOriginPersistence()}
-                    className="h-8 text-xs"
-                  >
-                    {originPersisted ? "Origin persisted" : "Persist storage"}
-                  </Button>
-                </div>
-              </div>
+                }
+              />
             </div>
           )}
 
           {section === "updates" && (
-            <SettingsUpdatesPanel
-              autoCheckUpdates={globalConfig.autoCheckUpdates}
-              onToggleAutoCheck={(checked) =>
-                applyGlobalPatch(
-                  { autoCheckUpdates: checked },
-                  checked
-                    ? "Enabled automatic desktop update checks."
-                    : "Disabled automatic desktop update checks.",
-                )
-              }
-              updateStatus={updateStatus}
-              onCheckForUpdates={onCheckForUpdates}
-              onRestartAndUpdate={onRestartAndUpdate}
-            />
+            <div className="pt-4">
+              <SettingsUpdatesPanel
+                autoCheckUpdates={globalConfig.autoCheckUpdates}
+                onToggleAutoCheck={(checked) =>
+                  applyGlobalPatch(
+                    { autoCheckUpdates: checked },
+                    checked
+                      ? "Automatic update checks enabled."
+                      : "Automatic update checks disabled.",
+                  )
+                }
+                updateStatus={updateStatus}
+                onCheckForUpdates={onCheckForUpdates}
+                onRestartAndUpdate={onRestartAndUpdate}
+              />
+            </div>
           )}
-
-          <div className="min-h-4 text-xs">
-            {error ? (
-              <span role="alert" className="text-destructive">
-                {error}
-              </span>
-            ) : statusMessage ? (
-              <output className="text-brand-purple">{statusMessage}</output>
-            ) : null}
-          </div>
-        </div>
+        </section>
       </div>
     </div>
   );

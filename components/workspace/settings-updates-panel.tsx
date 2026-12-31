@@ -46,14 +46,14 @@ function ReleaseGroupsList({ groups }: { groups: ReleaseNoteGroup[] }) {
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       {groups.map((group) => (
-        <div key={group.name} className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-1.5">
+        <div key={group.name} className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
             <h4 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
               {group.name}
             </h4>
-            <span className="font-mono text-[11px] text-muted-foreground/75 tabular-nums">
+            <span className="font-mono text-[11px] text-muted-foreground/70 tabular-nums">
               {group.items.length}
             </span>
           </div>
@@ -61,17 +61,17 @@ function ReleaseGroupsList({ groups }: { groups: ReleaseNoteGroup[] }) {
             {group.items.map((item, idx) => (
               <li
                 key={`${group.name}-${idx}-${item.message}`}
-                className="flex items-start gap-2 text-xs leading-relaxed text-foreground/90"
+                className="flex items-start gap-2.5 text-[13px] leading-relaxed text-foreground/90"
               >
                 <span
-                  className="mt-2 size-1 shrink-0 rounded-full bg-brand-purple/70"
+                  className="mt-[9px] size-1 shrink-0 rounded-full bg-muted-foreground/55"
                   aria-hidden="true"
                 />
                 <span className="min-w-0 flex-1 text-pretty">
                   {item.breaking && (
                     <Badge
                       variant="destructive"
-                      className="mr-1.5 h-4 px-1.5 text-[11px] font-medium"
+                      className="mr-1.5 h-5 px-1.5 text-[11px] font-medium"
                     >
                       Breaking
                     </Badge>
@@ -93,11 +93,8 @@ function ReleaseGroupsList({ groups }: { groups: ReleaseNoteGroup[] }) {
 }
 
 /**
- * Dedicated Settings page for Updates & Version:
- * - Current version, channel, release date, and runtime
- * - Manual Check for updates button + auto-download preference
- * - Incoming update card with changelog notes (parsed from updater `latest.json`)
- * - Current version & earlier release changelogs (generated from git history)
+ * Updates & Version content rendered inside the full-page Settings section.
+ * Calm open layout with hairline dividers matching the rest of Settings.
  */
 export function SettingsUpdatesPanel({
   autoCheckUpdates,
@@ -130,17 +127,13 @@ export function SettingsUpdatesPanel({
     [currentRelease?.version],
   );
   const incomingGroups = React.useMemo(() => {
-    if (
-      updateStatus?.phase === "available" ||
-      updateStatus?.phase === "ready"
-    ) {
+    if (updateStatus?.phase === "available" || updateStatus?.phase === "ready") {
       return parseMarkdownReleaseNotes(updateStatus.notes);
     }
     return [];
   }, [updateStatus]);
 
-  const isBusy =
-    updateStatus?.phase === "checking" || updateStatus?.phase === "downloading";
+  const isBusy = updateStatus?.phase === "checking" || updateStatus?.phase === "downloading";
   const hasIncoming =
     updateStatus?.phase === "available" ||
     updateStatus?.phase === "downloading" ||
@@ -148,26 +141,24 @@ export function SettingsUpdatesPanel({
   const channel = isPrereleaseVersion(appVersion) ? "Prerelease" : "Stable";
 
   return (
-    <div className="flex flex-col gap-3.5">
-      {/* Current version & manual check controls */}
-      <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-surface/60 p-3.5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="flex flex-col divide-y divide-border/70">
+      {/* Installed version & check action */}
+      <div className="flex flex-col gap-3 pb-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-heading text-base font-semibold text-foreground tabular-nums">
+              <span className="font-heading text-base font-semibold tracking-[-0.015em] text-foreground tabular-nums">
                 Threadboard v{appVersion}
               </span>
-              <Badge variant="secondary" className="text-[11px] font-medium">
+              <span className="rounded-md bg-surface px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                 {channel}
-              </Badge>
-              <Badge variant="outline" className="text-[11px] font-normal">
+              </span>
+              <span className="rounded-md bg-surface px-2 py-0.5 text-[11px] text-muted-foreground">
                 {isDesktop ? "Desktop" : "Web"}
-              </Badge>
+              </span>
             </div>
             <p className="text-xs text-muted-foreground">
-              {currentRelease?.date
-                ? `Released ${currentRelease.date}`
-                : "Local-first workspace"}
+              {currentRelease?.date ? `Released ${currentRelease.date}` : "Local-first workspace"}
               {" · "}
               <a
                 href={RELEASES_PAGE_URL}
@@ -186,7 +177,7 @@ export function SettingsUpdatesPanel({
               type="button"
               size="sm"
               onClick={onRestartAndUpdate}
-              className="h-8 gap-1.5 rounded-lg bg-brand-purple px-3 text-xs text-brand-purple-foreground hover:bg-brand-purple/90"
+              className="h-8 gap-1.5 rounded-lg bg-brand-purple px-3.5 text-xs text-brand-purple-foreground hover:bg-brand-purple/90 pointer-coarse:min-h-10"
             >
               <PikaIcon icon={RefreshIcon} className="size-3.5" aria-hidden="true" />
               <span>Restart to update</span>
@@ -200,7 +191,7 @@ export function SettingsUpdatesPanel({
                 variant="outline"
                 disabled={isBusy}
                 onClick={onCheckForUpdates}
-                className="h-8 gap-1.5 rounded-lg text-xs"
+                className="h-8 gap-1.5 rounded-lg text-xs pointer-coarse:min-h-10"
               >
                 <PikaIcon
                   icon={RefreshIcon}
@@ -240,23 +231,23 @@ export function SettingsUpdatesPanel({
               {updateStatus.message}
             </span>
           ) : !isDesktop ? (
-            <span className="text-[11px] text-muted-foreground">
-              Automatic updates are available in the Threadboard desktop app.
+            <span className="text-xs text-muted-foreground">
+              Automatic updates run inside the Threadboard desktop app.
             </span>
           ) : null}
         </div>
 
         {isDesktop && (
-          <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-3">
-            <div className="flex flex-col">
+          <div className="flex items-center justify-between gap-6 pt-1">
+            <div className="flex flex-col gap-0.5">
               <Label
                 htmlFor="settings-auto-updates-page"
-                className="cursor-pointer text-xs font-medium text-foreground"
+                className="cursor-pointer text-[13px] font-medium text-foreground"
               >
                 Automatically download updates
               </Label>
-              <span className="text-[11px] text-muted-foreground">
-                Downloads signed releases in the background and saves unsaved notes before restart.
+              <span className="text-xs text-muted-foreground">
+                Downloads signed releases in the background and saves notes before restart.
               </span>
             </div>
             <Switch
@@ -268,63 +259,63 @@ export function SettingsUpdatesPanel({
         )}
       </div>
 
-      {/* Incoming update card & changelog */}
+      {/* Incoming update highlight & changelog */}
       {hasIncoming && updateStatus && (
-        <div className="flex flex-col gap-3 rounded-xl border border-brand-purple/40 bg-brand-purple-soft/35 p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <PikaIcon
-                icon={
-                  updateStatus.phase === "ready" ? SparkleAi01Icon : DownloadBarDownIcon
-                }
-                className="size-4 text-brand-purple"
-                aria-hidden="true"
-              />
-              <h3 className="text-xs font-semibold text-foreground">
-                {updateStatus.phase === "ready"
-                  ? `Update v${updateStatus.version} is ready to install`
-                  : updateStatus.phase === "downloading"
-                    ? `Downloading v${updateStatus.version}…`
-                    : `Update v${updateStatus.version} available`}
-              </h3>
+        <div className="py-5">
+          <div className="flex flex-col gap-3 rounded-xl border border-brand-purple/35 bg-brand-purple-soft/25 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <PikaIcon
+                  icon={updateStatus.phase === "ready" ? SparkleAi01Icon : DownloadBarDownIcon}
+                  className="size-4 text-brand-purple"
+                  aria-hidden="true"
+                />
+                <h3 className="text-[13px] font-semibold text-foreground">
+                  {updateStatus.phase === "ready"
+                    ? `Update v${updateStatus.version} is ready to install`
+                    : updateStatus.phase === "downloading"
+                      ? `Downloading v${updateStatus.version}…`
+                      : `Update v${updateStatus.version} available`}
+                </h3>
+              </div>
+              {updateStatus.phase === "downloading" && updateStatus.progress !== null && (
+                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {updateStatus.progress}%
+                </span>
+              )}
             </div>
-            {updateStatus.phase === "downloading" && updateStatus.progress !== null && (
-              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                {updateStatus.progress}%
-              </span>
+
+            {updateStatus.phase === "downloading" && (
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface">
+                <div
+                  className="h-full rounded-full bg-brand-purple transition-[width] duration-200 motion-reduce:transition-none"
+                  style={{ width: `${updateStatus.progress ?? 12}%` }}
+                />
+              </div>
+            )}
+
+            {incomingGroups.length > 0 ? (
+              <div className="border-t border-border/60 pt-3">
+                <p className="mb-2.5 text-xs font-medium text-muted-foreground">
+                  What&apos;s new in v{updateStatus.version}
+                </p>
+                <ReleaseGroupsList groups={incomingGroups} />
+              </div>
+            ) : (
+              updateStatus.phase !== "downloading" && (
+                <p className="text-xs text-muted-foreground">
+                  Release notes are available on GitHub Releases.
+                </p>
+              )
             )}
           </div>
-
-          {updateStatus.phase === "downloading" && (
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface">
-              <div
-                className="h-full rounded-full bg-brand-purple transition-[width] duration-200 motion-reduce:transition-none"
-                style={{ width: `${updateStatus.progress ?? 12}%` }}
-              />
-            </div>
-          )}
-
-          {incomingGroups.length > 0 ? (
-            <div className="border-t border-border/60 pt-2.5">
-              <p className="mb-2 text-[11px] font-medium text-muted-foreground">
-                What&apos;s new in v{updateStatus.version}
-              </p>
-              <ReleaseGroupsList groups={incomingGroups} />
-            </div>
-          ) : (
-            updateStatus.phase !== "downloading" && (
-              <p className="text-xs text-muted-foreground">
-                Release notes will be available on GitHub Releases once published.
-              </p>
-            )
-          )}
         </div>
       )}
 
-      {/* Current version changelog (from git history) */}
-      <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-card p-3.5">
+      {/* Current release changelog */}
+      <div className="flex flex-col gap-3.5 py-5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-semibold text-foreground">
+          <h3 className="text-[13px] font-semibold text-foreground">
             Changes in v{currentRelease?.version ?? appVersion}
           </h3>
           {currentRelease?.date && (
@@ -338,25 +329,25 @@ export function SettingsUpdatesPanel({
 
       {/* Collapsible earlier releases */}
       {earlierReleases.length > 0 && (
-        <div className="rounded-xl border border-border/80 bg-surface/40">
+        <div className="pt-2">
           <button
             type="button"
             aria-expanded={showEarlier}
             onClick={() => setShowEarlier((prev) => !prev)}
-            className="flex w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-surface/80 focus-visible:outline-2 focus-visible:outline-brand-purple"
+            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-2.5 text-left text-[13px] font-medium text-foreground transition-colors hover:text-brand-purple focus-visible:outline-2 focus-visible:outline-brand-purple pointer-coarse:min-h-10"
           >
             <span>Earlier releases ({earlierReleases.length})</span>
             <PikaIcon
               icon={showEarlier ? ChevronDownIcon : ChevronRightIcon}
-              className="size-3.5 text-muted-foreground"
+              className="size-4 text-muted-foreground"
               aria-hidden="true"
             />
           </button>
 
           {showEarlier && (
-            <div className="flex flex-col gap-4 border-t border-border/70 px-3.5 py-3">
+            <div className="flex flex-col divide-y divide-border/60 pt-1">
               {earlierReleases.map((release) => (
-                <div key={release.tag} className="flex flex-col gap-2">
+                <div key={release.tag} className="flex flex-col gap-2.5 py-4">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-heading text-xs font-semibold text-foreground tabular-nums">
                       v{release.version}
