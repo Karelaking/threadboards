@@ -1,7 +1,23 @@
 {
-  "generatedAt": "2026-12-31T17:56:42.970Z",
-  "currentVersion": "1.1.0",
+  "generatedAt": "2026-12-31T18:39:56.012Z",
+  "currentVersion": "1.1.1",
   "releases": [
+    {
+      "version": "1.1.1",
+      "tag": "v1.1.1",
+      "date": "2026-12-31",
+      "groups": [
+        {
+          "name": "Bug Fixes",
+          "items": [
+            {
+              "scope": "android,sync,mobile",
+              "message": "Fix insets, LAN discovery, permissions, editor bar, and mobile vault creation"
+            }
+          ]
+        }
+      ]
+    },
     {
       "version": "1.1.0",
       "tag": "v1.1.0",
