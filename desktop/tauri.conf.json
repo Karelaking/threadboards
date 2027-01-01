@@ -18,7 +18,11 @@
         "height": 820,
         "minWidth": 390,
         "minHeight": 600,
-        "resizable": true
+        "resizable": true,
+        "browserExtensionsEnabled": false,
+        "generalAutofillEnabled": false,
+        "dragDropEnabled": false,
+        "zoomHotkeysEnabled": true
       }
     ],
     "security": {
@@ -32,6 +36,8 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "category": "Productivity",
+    "shortDescription": "Local-first Markdown notes, databases, and canvas.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -39,6 +45,38 @@
       "icons/icon.ico",
       "icons/icon.png"
     ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "compression": "lzma",
+        "installMode": "currentUser"
+      }
+    },
+    "macOS": {
+      "hardenedRuntime": true,
+      "minimumSystemVersion": "11.0"
+    },
+    "linux": {
+      "deb": {
+        "compression": {
+          "type": "xz",
+          "level": 6
+        },
+        "section": "utils"
+      },
+      "rpm": {
+        "compression": {
+          "type": "zstd",
+          "level": 6
+        }
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    },
     "android": {
       "minSdkVersion": 24
     },

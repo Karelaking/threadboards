@@ -14,7 +14,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset"] }
-reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = [
@@ -35,10 +34,18 @@ getrandom = "0.2"
 hex = "0.4"
 tvcs = { path = "../crates/tvcs" }
 
+# reqwest 0.13 enables `rustls-platform-verifier`, which aborts on Android without JNI init.
+# Both Rust call sites (`calendar_sync.rs`, `tvcs_commands.rs`) are already gated off Android.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 mdns-sd = "0.22"
+
+[profile.dev.package."*"]
+opt-level = 2
 
 [profile.release]
 opt-level = 3

@@ -13,7 +13,20 @@ pub fn run() {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init());
+        .plugin(tauri_plugin_process::init())
+        .setup(|app| {
+            use tauri::window::Color;
+            use tauri::{Manager, Theme};
+
+            if let Some(window) = app.get_webview_window("main") {
+                let bg = match window.theme() {
+                    Ok(Theme::Dark) => Color(0x19, 0x19, 0x19, 0xff),
+                    _ => Color(0xff, 0xff, 0xff, 0xff),
+                };
+                let _ = window.set_background_color(Some(bg));
+            }
+            Ok(())
+        });
 
     builder
         .invoke_handler(tauri::generate_handler![
