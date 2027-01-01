@@ -191,14 +191,14 @@ jobs:
 
       - name: Download Android APK artifact
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: threadboard-android-apk
           path: mobile-assets
 
       - name: Download iOS IPA artifact
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: threadboard-ios-ipa
           path: mobile-assets
