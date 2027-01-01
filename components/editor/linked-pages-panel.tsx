@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Input } from "@/components/ui/input";
 import { LinkedPagePeekContent } from "@/components/editor/linked-page-peek";
-import { PageIconView } from "@/components/editor/page-customization";
+import { PageIconView } from "@/components/editor/customization/vault-page-glyph";
 import { isCanvasFilePath } from "@/lib/modus-canvas";
 import { isDatabaseFilePath } from "@/lib/modus-db";
 import { getBacklinkContext, getNoteExcerpt } from "@/lib/modus-page-excerpt";

@@ -60,7 +60,7 @@ import {
   type CanvasSelectionStyleSnapshot,
 } from "@/components/canvas/canvas-property-bar";
 import type { ExcalidrawActiveToolState } from "@/components/canvas/excalidraw-surface";
-import { PageIconView } from "@/components/editor/page-customization";
+import { PageIconView } from "@/components/editor/customization/vault-page-glyph";
 import { VaultMultiLinkDialog } from "@/components/editor/vault-multi-link-dialog";
 import {
   isCanvasFilePath,

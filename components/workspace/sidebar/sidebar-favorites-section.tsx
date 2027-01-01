@@ -5,7 +5,7 @@ import { PikaIcon } from "@pikaicons/react";
 import { DatabaseIcon, LayerThreeIcon, StarIcon } from "@pikaicons/core-free";
 import { cn } from "cn";
 
-import { VaultPageGlyph } from "@/components/editor/page-customization";
+import { VaultPageGlyph } from "@/components/editor/customization/vault-page-glyph";
 import {
   SidebarGroup,
   SidebarGroupContent,

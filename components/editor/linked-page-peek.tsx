@@ -20,15 +20,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { PageIconView } from "@/components/editor/page-customization";
+import { PageIconView } from "@/components/editor/customization/vault-page-glyph";
 import { isCanvasFilePath } from "@/lib/modus-canvas";
 import { isDatabaseFilePath } from "@/lib/modus-db";
 import { resolveBannerAssetUrl } from "@/lib/local-asset-url";
-import {
-  getCoverDisplay,
-  parsePageStyle,
-  splitMarkdownFrontmatter,
-} from "@/lib/modus-page-style";
+import { getCoverDisplay, parsePageStyle, splitMarkdownFrontmatter } from "@/lib/modus-page-style";
 import { getVisiblePageTitle } from "@/lib/modus-routes";
 import type { VaultFileRecord } from "@/lib/modus-vault";
 import { cn } from "cn";
@@ -50,8 +46,9 @@ type MiniBlock =
 
 function stripInlineSyntax(raw: string): string {
   return raw
-    .replace(/\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g, (_, target: string, alias?: string) =>
-      (alias ?? target).trim(),
+    .replace(
+      /\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g,
+      (_, target: string, alias?: string) => (alias ?? target).trim(),
     )
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/(\*\*|__|~~|`|\*)/g, "")
@@ -157,7 +154,7 @@ export function LinkedPagePeekContent({
 
   const hasCoverBanner = Boolean(
     coverDisplay &&
-      (coverDisplay.kind === "image" ? isDirectRenderableImageUrl(coverDisplay.source) : true),
+    (coverDisplay.kind === "image" ? isDirectRenderableImageUrl(coverDisplay.source) : true),
   );
 
   const miniBlocks = React.useMemo(
@@ -343,7 +340,10 @@ export function LinkedPagePeekContent({
                 }
                 if (block.kind === "bullet") {
                   return (
-                    <div key={idx} className="flex items-start gap-2 text-xs leading-snug text-muted-foreground">
+                    <div
+                      key={idx}
+                      className="flex items-start gap-2 text-xs leading-snug text-muted-foreground"
+                    >
                       <span
                         className="mt-1.5 size-1 shrink-0 rounded-full bg-muted-foreground/55"
                         aria-hidden="true"
@@ -377,7 +377,11 @@ export function LinkedPagePeekContent({
         {(onOpen || onCreate) && (
           <div className="flex items-center justify-between gap-2 pt-0.5">
             <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
-              <PikaIcon icon={FolderIcon} className="size-3 shrink-0 opacity-75" aria-hidden="true" />
+              <PikaIcon
+                icon={FolderIcon}
+                className="size-3 shrink-0 opacity-75"
+                aria-hidden="true"
+              />
               <span className="truncate">{file ? folderLabel : "Will create page"}</span>
             </span>
 

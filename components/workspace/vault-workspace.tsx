@@ -7,7 +7,7 @@ import { useTheme } from "next-themes";
 import { PikaIcon } from "@pikaicons/react";
 import { DatabaseIcon, File02Icon, LayerThreeIcon, StarIcon } from "@pikaicons/core-free";
 
-import { VaultPageGlyph } from "@/components/editor/page-customization";
+import { VaultPageGlyph } from "@/components/editor/customization/vault-page-glyph";
 import { useNodeHistoryState } from "@/components/history/node-history-panel";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { WorkspaceDialogs } from "@/components/workspace/dialogs/workspace-dialogs";

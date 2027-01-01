@@ -6,7 +6,7 @@ import { DatabaseIcon, File02Icon, LayerThreeIcon } from "@pikaicons/core-free";
 
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { LinkedPagePeekContent } from "@/components/editor/linked-page-peek";
-import { PageIconView } from "@/components/editor/page-customization";
+import { PageIconView } from "@/components/editor/customization/vault-page-glyph";
 import { isCanvasFilePath } from "@/lib/modus-canvas";
 import { isDatabaseFilePath } from "@/lib/modus-db";
 import { resolveVaultTarget } from "@/lib/modus-graph";
@@ -39,7 +39,9 @@ export function ModusPageLinkChip({
   const isDb = resolved ? isDatabaseFilePath(resolved.path) : false;
   const displayLabel =
     label?.trim() ||
-    (resolved ? getVisiblePageTitle(resolved.title) || target : getVisiblePageTitle(target) || target);
+    (resolved
+      ? getVisiblePageTitle(resolved.title) || target
+      : getVisiblePageTitle(target) || target);
 
   const handleOpen = React.useCallback(
     (e?: React.MouseEvent | React.KeyboardEvent) => {

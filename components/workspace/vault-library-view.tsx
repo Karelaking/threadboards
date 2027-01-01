@@ -40,7 +40,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { VaultPageGlyph } from "@/components/editor/page-customization";
+import { VaultPageGlyph } from "@/components/editor/customization/vault-page-glyph";
 import { SearchSnippetPreview } from "@/components/workspace/search-snippet-preview";
 import { isCanvasFilePath } from "@/lib/modus-canvas";
 import { isDatabaseFilePath } from "@/lib/modus-db";
@@ -262,8 +262,7 @@ export function VaultLibraryView({
         queryLower,
         searchTokens,
       );
-      const nativeMatched =
-        nativeHits?.query === queryLower && nativeHits.scores.has(file.path);
+      const nativeMatched = nativeHits?.query === queryLower && nativeHits.scores.has(file.path);
       if (!res.matched && !nativeMatched) continue;
 
       const snippet = res.snippetSource
@@ -289,7 +288,16 @@ export function VaultLibraryView({
     });
 
     return list;
-  }, [activeTab, enrichedFiles, folderScope, nativeHits, normalizedQueryLower, querySearch, sortDir, sortKey]);
+  }, [
+    activeTab,
+    enrichedFiles,
+    folderScope,
+    nativeHits,
+    normalizedQueryLower,
+    querySearch,
+    sortDir,
+    sortKey,
+  ]);
 
   const handleColumnSort = (key: LibrarySortKey, label: string) => {
     const nextDir: SortDirection =

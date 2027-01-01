@@ -13,7 +13,7 @@ import {
 } from "@pikaicons/core-free";
 import { cn } from "cn";
 
-import { VaultPageGlyph } from "@/components/editor/page-customization";
+import { VaultPageGlyph } from "@/components/editor/customization/vault-page-glyph";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { SidebarFileActionsMenu } from "@/components/workspace/sidebar/sidebar-file-actions-menu";
 import { SidebarFolderActionsMenu } from "@/components/workspace/sidebar/sidebar-folder-actions-menu";
