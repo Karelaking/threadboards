@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { PikaIcon } from "@pikaicons/react";
 import {
   ArrowDownIcon,
@@ -40,23 +41,65 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
-  DbChartView,
-  DbFeedView,
-  DbFormView,
-  DbTimelineView,
-} from "@/components/database/db-advanced-views";
-import { DbBoardView } from "@/components/database/db-board-view";
-import { createNewOptionObject, nextOptionColorForProp } from "@/components/database/db-cell-renderer";
-import { DbCalendarView, DbGalleryView, DbListView } from "@/components/database/db-extra-views";
+  createNewOptionObject,
+  nextOptionColorForProp,
+} from "@/components/database/db-cell-renderer";
 import { DbPropertiesSidebar } from "@/components/database/db-property-editor";
 import { DbRowPeek } from "@/components/database/db-row-peek";
 import { DbTableView } from "@/components/database/db-table-view";
-import {
-  DbAutomationsDialog,
-  DbCsvMergeDialog,
-  DbFilterTreeBuilder,
-  DbViewSettingsContent,
-} from "@/components/database/db-workspace-panels";
+import { DbFilterTreeBuilder } from "@/components/database/panels/db-filter-tree-builder";
+import { DbViewSettingsContent } from "@/components/database/panels/db-view-settings-content";
+
+const viewLoadingFallback = () => (
+  <div className="flex min-h-56 w-full items-center justify-center rounded-xl border border-border/60 bg-surface/35 text-xs text-muted-foreground">
+    Loading view…
+  </div>
+);
+
+const DbChartView = dynamic(
+  () => import("@/components/database/chart/db-chart-view").then((mod) => mod.DbChartView),
+  { ssr: false, loading: viewLoadingFallback },
+);
+const DbFeedView = dynamic(
+  () => import("@/components/database/feed/db-feed-view").then((mod) => mod.DbFeedView),
+  { ssr: false, loading: viewLoadingFallback },
+);
+const DbFormView = dynamic(
+  () => import("@/components/database/db-form-view").then((mod) => mod.DbFormView),
+  { ssr: false, loading: viewLoadingFallback },
+);
+const DbTimelineView = dynamic(
+  () => import("@/components/database/timeline/db-timeline-view").then((mod) => mod.DbTimelineView),
+  { ssr: false, loading: viewLoadingFallback },
+);
+const DbBoardView = dynamic(
+  () => import("@/components/database/db-board-view").then((mod) => mod.DbBoardView),
+  { ssr: false, loading: viewLoadingFallback },
+);
+const DbCalendarView = dynamic(
+  () => import("@/components/database/calendar/db-calendar-view").then((mod) => mod.DbCalendarView),
+  { ssr: false, loading: viewLoadingFallback },
+);
+const DbGalleryView = dynamic(
+  () => import("@/components/database/gallery/db-gallery-view").then((mod) => mod.DbGalleryView),
+  { ssr: false, loading: viewLoadingFallback },
+);
+const DbListView = dynamic(
+  () => import("@/components/database/list/db-list-view").then((mod) => mod.DbListView),
+  { ssr: false, loading: viewLoadingFallback },
+);
+const DbAutomationsDialog = dynamic(
+  () =>
+    import("@/components/database/panels/db-automations-dialog").then(
+      (mod) => mod.DbAutomationsDialog,
+    ),
+  { ssr: false },
+);
+const DbCsvMergeDialog = dynamic(
+  () =>
+    import("@/components/database/panels/db-csv-merge-dialog").then((mod) => mod.DbCsvMergeDialog),
+  { ssr: false },
+);
 import {
   addDatabaseProperty,
   applyAutomationsToRow,
@@ -2014,26 +2057,30 @@ export function DatabaseWorkspace({
       />
 
       {/* Automations Modal */}
-      <DbAutomationsDialog
-        open={automationsOpen}
-        onOpenChange={setAutomationsOpen}
-        doc={doc}
-        onUpdateAutomations={(automations: DbAutomation[]) =>
-          onChangeDoc((prev) => ({ ...prev, automations }))
-        }
-      />
+      {automationsOpen && (
+        <DbAutomationsDialog
+          open={automationsOpen}
+          onOpenChange={setAutomationsOpen}
+          doc={doc}
+          onUpdateAutomations={(automations: DbAutomation[]) =>
+            onChangeDoc((prev) => ({ ...prev, automations }))
+          }
+        />
+      )}
 
       {/* CSV Merge / Upsert Dialog */}
-      <DbCsvMergeDialog
-        open={csvMergeState.open}
-        csvText={csvMergeState.text}
-        doc={doc}
-        onOpenChange={(open) => setCsvMergeState((prev) => ({ ...prev, open }))}
-        onApply={(nextDoc, summary) => {
-          onChangeDoc(() => nextDoc);
-          setNotice({ kind: "success", text: summary });
-        }}
-      />
+      {csvMergeState.open && (
+        <DbCsvMergeDialog
+          open={csvMergeState.open}
+          csvText={csvMergeState.text}
+          doc={doc}
+          onOpenChange={(open) => setCsvMergeState((prev) => ({ ...prev, open }))}
+          onApply={(nextDoc, summary) => {
+            onChangeDoc(() => nextDoc);
+            setNotice({ kind: "success", text: summary });
+          }}
+        />
+      )}
     </div>
   );
 }
