@@ -11,7 +11,7 @@ import {
   DbEmptyState,
   getNotionColorVars,
 } from "@/components/database/db-cell-renderer";
-import { DbRowActionsMenu } from "@/components/database/db-row-peek";
+import { DbRowActionsMenu } from "@/components/database/row-peek/db-row-actions-menu";
 import {
   type DbExternalDbMap,
   type DbOptionColor,

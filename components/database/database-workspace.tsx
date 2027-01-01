@@ -1,24 +1,15 @@
 "use client";
 
 import * as React from "react";
-import dynamic from "next/dynamic";
 import { PikaIcon } from "@pikaicons/react";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
-  CalendarIcon,
   ChevronDownIcon,
-  ClipboardCheckIcon,
-  ClockIcon,
-  DatabaseIcon,
   DeleteDustbin01Icon,
   DownloadBarDownIcon,
-  File02Icon,
   FilterFunnelIcon,
   FilterHorizontalIcon,
-  GraphBarLineIcon,
-  GridDashboard02Icon,
-  LayoutGridStackLeftIcon,
   LockCloseIcon,
   MultipleCrossCancelIcon,
   PlusIcon,
@@ -50,56 +41,23 @@ import { DbTableView } from "@/components/database/db-table-view";
 import { DbFilterTreeBuilder } from "@/components/database/panels/db-filter-tree-builder";
 import { DbViewSettingsContent } from "@/components/database/panels/db-view-settings-content";
 
-const viewLoadingFallback = () => (
-  <div className="flex min-h-56 w-full items-center justify-center rounded-xl border border-border/60 bg-surface/35 text-xs text-muted-foreground">
-    Loading view…
-  </div>
-);
+import {
+  DbAutomationsDialog,
+  DbBoardView,
+  DbCalendarView,
+  DbChartView,
+  DbCsvMergeDialog,
+  DbFeedView,
+  DbFormView,
+  DbGalleryView,
+  DbListView,
+  DbTimelineView,
+  getDbViewIcon,
+  summarizeFilterNode,
+} from "@/components/database/workspace/db-view-registry";
 
-const DbChartView = dynamic(
-  () => import("@/components/database/chart/db-chart-view").then((mod) => mod.DbChartView),
-  { ssr: false, loading: viewLoadingFallback },
-);
-const DbFeedView = dynamic(
-  () => import("@/components/database/feed/db-feed-view").then((mod) => mod.DbFeedView),
-  { ssr: false, loading: viewLoadingFallback },
-);
-const DbFormView = dynamic(
-  () => import("@/components/database/db-form-view").then((mod) => mod.DbFormView),
-  { ssr: false, loading: viewLoadingFallback },
-);
-const DbTimelineView = dynamic(
-  () => import("@/components/database/timeline/db-timeline-view").then((mod) => mod.DbTimelineView),
-  { ssr: false, loading: viewLoadingFallback },
-);
-const DbBoardView = dynamic(
-  () => import("@/components/database/db-board-view").then((mod) => mod.DbBoardView),
-  { ssr: false, loading: viewLoadingFallback },
-);
-const DbCalendarView = dynamic(
-  () => import("@/components/database/calendar/db-calendar-view").then((mod) => mod.DbCalendarView),
-  { ssr: false, loading: viewLoadingFallback },
-);
-const DbGalleryView = dynamic(
-  () => import("@/components/database/gallery/db-gallery-view").then((mod) => mod.DbGalleryView),
-  { ssr: false, loading: viewLoadingFallback },
-);
-const DbListView = dynamic(
-  () => import("@/components/database/list/db-list-view").then((mod) => mod.DbListView),
-  { ssr: false, loading: viewLoadingFallback },
-);
-const DbAutomationsDialog = dynamic(
-  () =>
-    import("@/components/database/panels/db-automations-dialog").then(
-      (mod) => mod.DbAutomationsDialog,
-    ),
-  { ssr: false },
-);
-const DbCsvMergeDialog = dynamic(
-  () =>
-    import("@/components/database/panels/db-csv-merge-dialog").then((mod) => mod.DbCsvMergeDialog),
-  { ssr: false },
-);
+export { getDbViewIcon };
+
 import {
   addDatabaseProperty,
   applyAutomationsToRow,
@@ -109,7 +67,6 @@ import {
   DB_VIEW_LABELS,
   type DbAutomation,
   type DbExternalDbMap,
-  type DbFilterNode,
   type DbOptionColor,
   type DbProperty,
   type DbPropType,
@@ -126,7 +83,6 @@ import {
   getTemplateRows,
   getViewFilterNodes,
   isDatabaseFilePath,
-  isFilterGroupNode,
   isOptionProp,
   makeDatabaseView,
   makeDbUid,
@@ -165,38 +121,6 @@ export interface DatabaseWorkspaceProps {
   onCreateStandaloneNote?: (title: string, body: string, folder: string) => Promise<string | null>;
   onUpdateExternalFile?: (relPath: string, nextMarkdown: string) => Promise<void> | void;
   onRemoveInlineBlock?: () => void;
-}
-
-export function getDbViewIcon(type: DbViewType) {
-  switch (type) {
-    case "board":
-      return GridDashboard02Icon;
-    case "timeline":
-      return ClockIcon;
-    case "chart":
-      return GraphBarLineIcon;
-    case "calendar":
-      return CalendarIcon;
-    case "gallery":
-      return LayoutGridStackLeftIcon;
-    case "form":
-      return ClipboardCheckIcon;
-    case "feed":
-    case "list":
-      return File02Icon;
-    default:
-      return DatabaseIcon;
-  }
-}
-
-function summarizeFilterNode(doc: ModusDatabaseDoc, node: DbFilterNode): string {
-  if (isFilterGroupNode(node)) {
-    const inner = node.items.map((n) => summarizeFilterNode(doc, n)).filter(Boolean);
-    return inner.length ? `(${inner.join(` ${node.group.toUpperCase()} `)})` : "";
-  }
-  const p = doc.props.find((x) => x.id === node.prop);
-  if (!p) return "";
-  return `${p.name} ${node.op}${node.value ? ` ${node.value}` : ""}`;
 }
 
 export function DatabaseWorkspace({
