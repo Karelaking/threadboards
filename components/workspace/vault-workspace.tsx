@@ -15,50 +15,30 @@ import { useAppUpdater } from "@/components/workspace/hooks/use-app-updater";
 import { useCalendarAutoSync } from "@/components/workspace/hooks/use-calendar-auto-sync";
 import { useLanSyncBridge } from "@/components/workspace/hooks/use-lan-sync-bridge";
 import { useVaultAutosave } from "@/components/workspace/hooks/use-vault-autosave";
+import { useVaultFileOps } from "@/components/workspace/hooks/use-vault-file-ops";
+import { useVaultNavigation } from "@/components/workspace/hooks/use-vault-navigation";
 import { useWorkspaceFavicon } from "@/components/workspace/hooks/use-workspace-favicon";
-import { EmptyCanvasState } from "@/components/workspace/shell/empty-canvas-state";
 import { MobileWorkspaceTopbar } from "@/components/workspace/shell/mobile-workspace-topbar";
 import {
   DiskSyncBanner,
   WorkspaceErrorBanner,
 } from "@/components/workspace/shell/workspace-banners";
+import { WorkspaceContentOutlet } from "@/components/workspace/shell/workspace-content-outlet";
 import { MobileSidebarAutoClose } from "@/components/workspace/sidebar/mobile-sidebar-auto-close";
 import { WorkspaceSidebar } from "@/components/workspace/sidebar/workspace-sidebar";
 import { UpdateBanner } from "@/components/workspace/update-banner";
-import {
-  downloadMarkdownFile,
-  readSavedParentFolder,
-  writeSavedParentFolder,
-} from "@/components/workspace/utils/workspace-utils";
+import { downloadMarkdownFile } from "@/components/workspace/utils/workspace-utils";
 import { VaultOnboarding } from "@/components/workspace/vault-onboarding";
-import {
-  type SettingsSectionId,
-  VaultSettingsView,
-} from "@/components/workspace/vault-settings-view";
+import type { SettingsSectionId } from "@/components/workspace/vault-settings-view";
 import { VaultWorkspaceSkeleton } from "@/components/workspace/vault-skeleton";
-import { isCanvasFilePath, stripVaultExtension } from "@/lib/modus-canvas";
+import { isCanvasFilePath } from "@/lib/modus-canvas";
 import { isDatabaseFilePath } from "@/lib/modus-db";
-import {
-  getBacklinksForFile,
-  getOutgoingLinksForFile,
-  resolveVaultTarget,
-} from "@/lib/modus-graph";
-import {
-  buildVaultPagePath,
-  extractPageIdFromSlug,
-  generatePageId,
-  getVaultPageId,
-} from "@/lib/modus-routes";
+import { extractPageIdFromSlug, getVaultPageId } from "@/lib/modus-routes";
 import {
   buildVaultTree,
   connectDiskVault,
-  createVaultFolder,
-  createVaultNote,
   DEFAULT_GLOBAL_CONFIG,
   DEFAULT_VAULT_SETTINGS,
-  deleteVaultFolder,
-  deleteVaultNote,
-  findAvailableNotePath,
   getAbsoluteVaultPath,
   getCachedVaultSnapshot,
   grantSavedVaultPermission,
@@ -69,43 +49,17 @@ import {
   type ModusVaultConfig,
   normalizeVaultPath,
   readGlobalConfig,
-  recordRecentNoteOpen,
-  renameOrMoveVaultNote,
   resolveEffectiveSettings,
   restoreSavedVault,
   type SavedVaultSummary,
-  saveVaultFile,
   switchSavedVault,
-  togglePinnedNote,
   updateConfigOverrides,
   type VaultConnectionState,
   type VaultFileRecord,
 } from "@/lib/modus-vault";
-import { isStaticAppTarget } from "@/lib/platform";
 import { listenVaultChanged } from "@/lib/vault-fs-native";
 import { subscribeLocalVaultSyncEvents, subscribeVaultSyncEvents } from "@/lib/vault-sync-channel";
 
-// Code-split heavy route views so opening /home or a note never downloads Excalidraw, Force Graph, or Calendar.
-const BlockEditor = dynamic(
-  () => import("@/components/editor/block-editor").then((mod) => mod.BlockEditor),
-  { ssr: false, loading: () => <VaultWorkspaceSkeleton mode="home" /> },
-);
-const VaultCanvasEditor = dynamic(
-  () => import("@/components/canvas/vault-canvas-editor").then((mod) => mod.VaultCanvasEditor),
-  { ssr: false, loading: () => <VaultWorkspaceSkeleton mode="canvas" /> },
-);
-const VaultDatabaseView = dynamic(
-  () => import("@/components/database/vault-database-view").then((mod) => mod.VaultDatabaseView),
-  { ssr: false, loading: () => <VaultWorkspaceSkeleton mode="home" /> },
-);
-const VaultGraphMap = dynamic(
-  () => import("@/components/canvas/vault-graph-map").then((mod) => mod.VaultGraphMap),
-  { ssr: false, loading: () => <VaultWorkspaceSkeleton mode="map" /> },
-);
-const VaultLibraryView = dynamic(
-  () => import("@/components/workspace/vault-library-view").then((mod) => mod.VaultLibraryView),
-  { ssr: false, loading: () => <VaultWorkspaceSkeleton mode="library" /> },
-);
 const VaultP2PSyncDialog = dynamic(
   () =>
     import("@/components/workspace/vault-p2p-sync-dialog").then((mod) => mod.VaultP2PSyncDialog),
@@ -114,10 +68,6 @@ const VaultP2PSyncDialog = dynamic(
 const VaultCommandPalette = dynamic(
   () =>
     import("@/components/workspace/vault-command-palette").then((mod) => mod.VaultCommandPalette),
-  { ssr: false },
-);
-const NodeHistoryDiffView = dynamic(
-  () => import("@/components/history/node-history-panel").then((mod) => mod.NodeHistoryDiffView),
   { ssr: false },
 );
 const NodeHistorySidebar = dynamic(
@@ -129,16 +79,13 @@ export interface VaultWorkspaceProps {
   routeMode: "overview" | "recent" | "canvas" | "map";
   routeWorkspaceSlug?: string;
   routePageSlug?: string;
-  /** Opens the "Move to folder" picker when the route includes `?showMoveTo=true`. */
   showMoveTo?: boolean;
-  /** Remembers the chosen parent folder for future new pages (`?saveParent=true`). */
   saveParent?: boolean;
 }
 
 /**
- * Orchestrates the Vault Workspace shell across `/home`, `/library`, `/canvas`, and `/map`.
- * Volatile save, sync, updater, calendar, and favicon lifecycles live in isolated hooks so
- * typing and background ticks never re-render the sidebar or modals unnecessarily.
+ * Thin orchestrator for the Vault Workspace across `/home`, `/library`, `/canvas`, and `/map`.
+ * Heavy views are dynamically imported and volatile lifecycles live in dedicated hooks.
  */
 export function VaultWorkspace({
   routeMode,
@@ -199,10 +146,7 @@ export function VaultWorkspace({
   const activeVaultIdRef = React.useRef<string | null>(null);
   const confirmBeforeDeleteRef = React.useRef(globalConfig.confirmBeforeDelete);
 
-  const closeMobileSidebar = React.useCallback(() => {
-    closeMobileSidebarRef.current();
-  }, []);
-
+  const closeMobileSidebar = React.useCallback(() => closeMobileSidebarRef.current(), []);
   const effectiveSettings = React.useMemo(
     () =>
       vaultState.config ? resolveEffectiveSettings(vaultState.config) : DEFAULT_VAULT_SETTINGS,
@@ -260,26 +204,76 @@ export function VaultWorkspace({
 
   useCalendarAutoSync();
 
-  // Restore saved vault handle / browser cache on mount & load global preferences.
-  React.useEffect(() => {
-    let cancelled = false;
-    void restoreSavedVault().then(async (next) => {
-      if (cancelled) return;
-      setGlobalConfig(readGlobalConfig());
-      setVaultState(next);
-      setHydrating(false);
-      if (next.config) {
-        setTheme(resolveEffectiveSettings(next.config).theme);
-      }
-      if (next.status === "ready") {
-        const list = await listSavedVaults();
-        if (!cancelled) setSavedVaults(list);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [setTheme]);
+  const routePageId = React.useMemo(
+    () => (routePageSlug ? extractPageIdFromSlug(routePageSlug) : null),
+    [routePageSlug],
+  );
+  const activeNotePath = React.useMemo(() => {
+    if (routePageId) {
+      const vaultId = vaultState.config?.vaultId;
+      const byId = vaultState.files.find((f) => getVaultPageId(f, vaultId) === routePageId);
+      if (byId) return byId.path;
+    }
+    if (!noteQuery) return null;
+    const clean = normalizeVaultPath(noteQuery);
+    return vaultState.files.some((f) => f.path === clean) ? clean : null;
+  }, [noteQuery, routePageId, vaultState.config?.vaultId, vaultState.files]);
+
+  const hasActiveRouteNote = Boolean(noteQuery || routePageSlug);
+  const activeFile = React.useMemo(
+    () =>
+      activeNotePath ? (vaultState.files.find((f) => f.path === activeNotePath) ?? null) : null,
+    [activeNotePath, vaultState.files],
+  );
+  const favoriteFiles = React.useMemo(
+    () => vaultState.files.filter((f) => f.pinned),
+    [vaultState.files],
+  );
+  const canvasFiles = React.useMemo(
+    () => vaultState.files.filter((f) => isCanvasFilePath(f.path)),
+    [vaultState.files],
+  );
+  const displayedEditorFile = React.useMemo(
+    () => activeFile ?? (routeMode === "canvas" ? (canvasFiles[0] ?? null) : null),
+    [activeFile, routeMode, canvasFiles],
+  );
+  const vaultTree = React.useMemo(
+    () => buildVaultTree(vaultState.files, vaultState.folders),
+    [vaultState.files, vaultState.folders],
+  );
+
+  const { setLiveTitleOverride, handleActiveIconChange } = useWorkspaceFavicon({
+    displayedEditorFile,
+    displayedEditorPathRef,
+    routeMode,
+    hasActiveRouteNote,
+  });
+
+  const {
+    openFileInWorkspace,
+    handleActiveTitleChange,
+    handleCloseActiveFile,
+    navigateToNote,
+    handleOpenGraphMap,
+  } = useVaultNavigation({
+    router,
+    routeMode,
+    routeWorkspaceSlug,
+    routePageSlug,
+    noteQuery,
+    hasActiveRouteNote,
+    activeFile,
+    vaultState,
+    filesRef,
+    displayedEditorPathRef,
+    pendingWriteRef,
+    setVaultState,
+    setSettingsOpen,
+    setLiveTitleOverride,
+    closeMobileSidebar,
+    flushPendingSave,
+    commitVersionSnapshot,
+  });
 
   const refreshVault = React.useCallback(async () => {
     try {
@@ -314,16 +308,73 @@ export function VaultWorkspace({
     return refreshVault();
   }, [refreshVault]);
 
-  // Ctrl+K / Cmd+K Quick Search Palette and Ctrl+S / Cmd+S explicit save + version snapshot.
+  const fileOps = useVaultFileOps({
+    vaultFiles: vaultState.files,
+    activeNotePath,
+    displayedEditorFile,
+    saveParent,
+    filesRef,
+    pendingWriteRef,
+    confirmBeforeDeleteRef,
+    setVaultState,
+    setSaveState,
+    setWorkspaceError,
+    setNewFolderModal,
+    setRenameModal,
+    setDeleteTarget,
+    setDeleteFolderTarget,
+    flushPendingSave,
+    syncLocalSnapshot,
+    openFileInWorkspace,
+    navigateToNote,
+    handleCloseActiveFile,
+    notifyFileDeleted,
+  });
+
+  // Restore saved vault handle / browser cache on mount & load global preferences.
+  React.useEffect(() => {
+    let cancelled = false;
+    void restoreSavedVault().then(async (next) => {
+      if (cancelled) return;
+      setGlobalConfig(readGlobalConfig());
+      setVaultState(next);
+      setHydrating(false);
+      if (next.config) setTheme(resolveEffectiveSettings(next.config).theme);
+      if (next.status === "ready") {
+        const list = await listSavedVaults();
+        if (!cancelled) setSavedVaults(list);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [setTheme]);
+
+  // Keep refs fresh for event listeners and async callbacks.
+  React.useEffect(() => {
+    vaultStatusRef.current = vaultState.status;
+    filesRef.current = vaultState.files;
+    autoSaveMsRef.current = effectiveSettings.autoSaveMs;
+    displayedEditorPathRef.current = displayedEditorFile?.path ?? null;
+    confirmBeforeDeleteRef.current = globalConfig.confirmBeforeDelete;
+    activeVaultIdRef.current = vaultState.config?.vaultId ?? null;
+  }, [
+    vaultState.status,
+    vaultState.files,
+    vaultState.config?.vaultId,
+    effectiveSettings.autoSaveMs,
+    displayedEditorFile,
+    globalConfig.confirmBeforeDelete,
+  ]);
+
+  // Keyboard shortcuts: Ctrl/Cmd+K (search) and Ctrl/Cmd+S (explicit save + version snapshot).
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing) return;
       if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k" || e.code === "KeyK")) {
         e.preventDefault();
         setSearchOpen((prev) => !prev);
-        return;
-      }
-      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "s" || e.code === "KeyS")) {
+      } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "s" || e.code === "KeyS")) {
         const activePath = displayedEditorPathRef.current;
         if (!activePath) return;
         e.preventDefault();
@@ -340,11 +391,7 @@ export function VaultWorkspace({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [commitVersionSnapshot, flushPendingSave, pendingWriteRef]);
 
-  React.useEffect(() => {
-    activeVaultIdRef.current = vaultState.config?.vaultId ?? null;
-  }, [vaultState.config?.vaultId]);
-
-  // Multi-tab & native filesystem sync: refresh silently when another tab or peer writes.
+  // Multi-tab & native filesystem sync.
   React.useEffect(() => {
     let syncTimer: number | null = null;
     const scheduleRefresh = () => {
@@ -356,316 +403,36 @@ export function VaultWorkspace({
       }, 180);
     };
     const unsubscribe = subscribeVaultSyncEvents((event) => {
-      const currentVaultId = activeVaultIdRef.current;
-      if (!currentVaultId || event.vaultId !== currentVaultId) return;
-      scheduleRefresh();
+      if (activeVaultIdRef.current && event.vaultId === activeVaultIdRef.current) scheduleRefresh();
     });
     const unsubscribeLocal = subscribeLocalVaultSyncEvents((event) => {
-      if (event.source !== "p2p") return;
-      const currentVaultId = activeVaultIdRef.current;
-      if (!currentVaultId || event.vaultId !== currentVaultId) return;
-      scheduleRefresh();
+      if (
+        event.source === "p2p" &&
+        activeVaultIdRef.current &&
+        event.vaultId === activeVaultIdRef.current
+      ) {
+        scheduleRefresh();
+      }
     });
-    let unlistenNativeChanged: (() => void) | null = null;
+    let unlistenNative: (() => void) | null = null;
     void listenVaultChanged(() => scheduleRefresh()).then((fn) => {
-      unlistenNativeChanged = fn;
+      unlistenNative = fn;
     });
     return () => {
       unsubscribe();
       unsubscribeLocal();
-      unlistenNativeChanged?.();
+      unlistenNative?.();
       if (syncTimer !== null) window.clearTimeout(syncTimer);
     };
   }, [pendingWriteRef, refreshVault]);
 
-  const routePageId = React.useMemo(
-    () => (routePageSlug ? extractPageIdFromSlug(routePageSlug) : null),
-    [routePageSlug],
-  );
-  const activeNotePath = React.useMemo(() => {
-    if (routePageId) {
-      const vaultId = vaultState.config?.vaultId;
-      const byId = vaultState.files.find((f) => getVaultPageId(f, vaultId) === routePageId);
-      if (byId) return byId.path;
-    }
-    if (!noteQuery) return null;
-    const clean = normalizeVaultPath(noteQuery);
-    return vaultState.files.some((f) => f.path === clean) ? clean : null;
-  }, [noteQuery, routePageId, vaultState.config?.vaultId, vaultState.files]);
-
-  const hasActiveRouteNote = Boolean(noteQuery || routePageSlug);
-  const activeFile = React.useMemo(
-    () =>
-      activeNotePath ? (vaultState.files.find((f) => f.path === activeNotePath) ?? null) : null,
-    [activeNotePath, vaultState.files],
-  );
-  const favoriteFiles = React.useMemo(
-    () => vaultState.files.filter((f) => f.pinned),
-    [vaultState.files],
-  );
-  const canvasFiles = React.useMemo(
-    () => vaultState.files.filter((f) => isCanvasFilePath(f.path)),
-    [vaultState.files],
-  );
-  const displayedEditorFile = React.useMemo(
-    () => activeFile ?? (routeMode === "canvas" ? (canvasFiles[0] ?? null) : null),
-    [activeFile, routeMode, canvasFiles],
-  );
-
-  const { setLiveTitleOverride, handleActiveIconChange } = useWorkspaceFavicon({
-    displayedEditorFile,
-    displayedEditorPathRef,
-    routeMode,
-    hasActiveRouteNote,
-  });
-
-  React.useEffect(() => {
-    vaultStatusRef.current = vaultState.status;
-    filesRef.current = vaultState.files;
-    autoSaveMsRef.current = effectiveSettings.autoSaveMs;
-    displayedEditorPathRef.current = displayedEditorFile?.path ?? null;
-    confirmBeforeDeleteRef.current = globalConfig.confirmBeforeDelete;
-  }, [
-    vaultState.status,
-    vaultState.files,
-    effectiveSettings.autoSaveMs,
-    displayedEditorFile,
-    globalConfig.confirmBeforeDelete,
-  ]);
-
-  const vaultTree = React.useMemo(
-    () => buildVaultTree(vaultState.files, vaultState.folders),
-    [vaultState.files, vaultState.folders],
-  );
-
-  React.useEffect(() => {
-    if (vaultState.status !== "ready" || !activeFile || typeof window === "undefined") return;
-    if (routeMode === "overview" && noteQuery && !routePageSlug && !isStaticAppTarget()) {
-      router.replace(
-        buildVaultPagePath({
-          vaultName: vaultState.vaultName || "workspace",
-          title: activeFile.title,
-          pageId: getVaultPageId(activeFile, vaultState.config?.vaultId),
-        }),
-      );
-    }
-  }, [
-    activeFile,
-    noteQuery,
-    routeMode,
-    routePageSlug,
-    router,
-    vaultState.config?.vaultId,
-    vaultState.status,
-    vaultState.vaultName,
-  ]);
-
-  React.useEffect(() => {
-    if (routeMode === "overview" && !hasActiveRouteNote && typeof window !== "undefined") {
-      window.sessionStorage.setItem("modus:home-history", "1");
-    }
-  }, [hasActiveRouteNote, routeMode]);
-
-  const resolvePageUrl = React.useCallback(
-    (notePath: string, titleOverride?: string) => {
-      if (isStaticAppTarget()) return `/home/?note=${encodeURIComponent(notePath)}`;
-      const file =
-        filesRef.current.find((f) => f.path === notePath) ??
-        getCachedVaultSnapshot()?.files.find((f) => f.path === notePath);
-      const vaultName = vaultState.vaultName || routeWorkspaceSlug || "workspace";
-      const pageId = getVaultPageId(file ?? { path: notePath }, vaultState.config?.vaultId);
-      return buildVaultPagePath({
-        vaultName,
-        title: titleOverride !== undefined ? titleOverride : (file?.title ?? ""),
-        pageId,
-      });
-    },
-    [routeWorkspaceSlug, vaultState.config?.vaultId, vaultState.vaultName],
-  );
-
-  const openFileInWorkspace = React.useCallback(
-    (
-      notePath: string,
-      titleOverride?: string,
-      query?: { showMoveTo?: boolean; saveParent?: boolean },
-    ) => {
-      let url = resolvePageUrl(notePath, titleOverride);
-      if (query?.showMoveTo || query?.saveParent) {
-        if (isStaticAppTarget()) {
-          const params = new URLSearchParams({ note: notePath });
-          if (query.showMoveTo) params.set("showMoveTo", "true");
-          if (query.saveParent) params.set("saveParent", "true");
-          url = `/home/?${params.toString()}`;
-        } else {
-          const vaultName = vaultState.vaultName || routeWorkspaceSlug || "workspace";
-          const file =
-            filesRef.current.find((f) => f.path === notePath) ??
-            getCachedVaultSnapshot()?.files.find((f) => f.path === notePath);
-          const pageId = getVaultPageId(file ?? { path: notePath }, vaultState.config?.vaultId);
-          url = buildVaultPagePath({
-            vaultName,
-            title: titleOverride !== undefined ? titleOverride : (file?.title ?? ""),
-            pageId,
-            query: {
-              showMoveTo: query.showMoveTo ? "true" : undefined,
-              saveParent: query.saveParent ? "true" : undefined,
-            },
-          });
-        }
-      }
-      const hasHomeBase =
-        typeof window !== "undefined" &&
-        window.sessionStorage.getItem("modus:home-history") === "1";
-      if (hasActiveRouteNote || (routeMode !== "overview" && hasHomeBase)) {
-        router.replace(url);
-      } else {
-        router.push(url);
-      }
-    },
-    [
-      hasActiveRouteNote,
-      resolvePageUrl,
-      routeMode,
-      routeWorkspaceSlug,
-      router,
-      vaultState.config?.vaultId,
-      vaultState.vaultName,
-    ],
-  );
-
-  const handleActiveTitleChange = React.useCallback(
-    (nextTitle: string, sourcePath?: string) => {
-      const targetPath = sourcePath ?? displayedEditorPathRef.current;
-      if (!targetPath || typeof window === "undefined") return;
-      setLiveTitleOverride({ path: targetPath, title: nextTitle });
-      let nextUrl = resolvePageUrl(targetPath, nextTitle);
-      const existingParams = new URLSearchParams(window.location.search);
-      const preserved = new URLSearchParams();
-      if (existingParams.get("showMoveTo") === "true") preserved.set("showMoveTo", "true");
-      if (existingParams.get("saveParent") === "true") preserved.set("saveParent", "true");
-      const suffix = preserved.toString();
-      if (suffix) nextUrl = `${nextUrl}?${suffix}`;
-      const currentUrl = `${window.location.pathname}${window.location.search}`;
-      if (currentUrl !== nextUrl && window.location.pathname.startsWith("/p/")) {
-        window.history.replaceState(window.history.state, "", nextUrl);
-      }
-    },
-    [resolvePageUrl, setLiveTitleOverride],
-  );
-
-  const handleCloseActiveFile = React.useCallback(async () => {
-    const outgoingPath = displayedEditorPathRef.current;
-    const outgoingContent =
-      outgoingPath && pendingWriteRef.current?.path === outgoingPath
-        ? pendingWriteRef.current.content
-        : outgoingPath
-          ? filesRef.current.find((f) => f.path === outgoingPath)?.content
-          : undefined;
-    await flushPendingSave();
-    await commitVersionSnapshot(outgoingPath, outgoingContent);
-    const hasHomeBase =
-      typeof window !== "undefined" && window.sessionStorage.getItem("modus:home-history") === "1";
-    if (hasActiveRouteNote && hasHomeBase && routeMode === "overview") {
-      router.back();
-      return;
-    }
-    router.replace("/home");
-  }, [
-    commitVersionSnapshot,
-    flushPendingSave,
-    hasActiveRouteNote,
-    pendingWriteRef,
-    routeMode,
-    router,
-  ]);
-
-  const navigateToNote = React.useCallback(
-    async (notePath: string) => {
-      closeMobileSidebar();
-      setSettingsOpen(false);
-      const outgoingPath = displayedEditorPathRef.current;
-      const isSwitchingFile = Boolean(outgoingPath && outgoingPath !== notePath);
-      const outgoingContent =
-        isSwitchingFile && outgoingPath
-          ? pendingWriteRef.current?.path === outgoingPath
-            ? pendingWriteRef.current.content
-            : filesRef.current.find((f) => f.path === outgoingPath)?.content
-          : undefined;
-      await flushPendingSave();
-      if (isSwitchingFile) {
-        await commitVersionSnapshot(outgoingPath, outgoingContent);
-      }
-      const target = filesRef.current.find((f) => f.path === notePath);
-      if (target) {
-        try {
-          const nextCfg = await recordRecentNoteOpen(target);
-          if (nextCfg) setVaultState((prev) => ({ ...prev, config: nextCfg }));
-        } catch {
-          // Non-blocking recent tracking
-        }
-      }
-      openFileInWorkspace(notePath);
-    },
-    [
-      closeMobileSidebar,
-      commitVersionSnapshot,
-      flushPendingSave,
-      openFileInWorkspace,
-      pendingWriteRef,
-    ],
-  );
-
+  // Snapshot outgoing file when switching via URL/back/forward.
   React.useEffect(() => {
     const nextPath = displayedEditorFile?.path ?? null;
     const prevPath = previousEditorPathRef.current;
     previousEditorPathRef.current = nextPath;
     if (prevPath && prevPath !== nextPath) void commitVersionSnapshot(prevPath);
   }, [commitVersionSnapshot, displayedEditorFile?.path]);
-
-  const getHistoryCurrentContent = React.useCallback(() => {
-    const path = displayedEditorFile?.path;
-    return path && pendingWriteRef.current?.path === path
-      ? pendingWriteRef.current.content
-      : (displayedEditorFile?.content ?? "");
-  }, [displayedEditorFile, pendingWriteRef]);
-
-  const handleHistoryRestore = React.useCallback(
-    (restored: string) => {
-      const targetPath = displayedEditorFile?.path;
-      if (!targetPath) return;
-      setVaultState((prev) => ({
-        ...prev,
-        files: prev.files.map((f) => (f.path === targetPath ? { ...f, content: restored } : f)),
-      }));
-      handleMarkdownChange(restored, targetPath);
-      setHistoryRestoreNonce((n) => n + 1);
-      void flushPendingSave();
-    },
-    [displayedEditorFile?.path, flushPendingSave, handleMarkdownChange],
-  );
-
-  const handleHistoryClose = React.useCallback(() => setHistoryOpen(false), []);
-
-  const handleOpenHistory = React.useCallback(async () => {
-    const activePath = displayedEditorPathRef.current;
-    const liveContent =
-      activePath && pendingWriteRef.current?.path === activePath
-        ? pendingWriteRef.current.content
-        : filesRef.current.find((f) => f.path === activePath)?.content;
-    await flushPendingSave();
-    await commitVersionSnapshot(activePath, liveContent);
-    setHistoryOpen(true);
-  }, [commitVersionSnapshot, flushPendingSave, pendingWriteRef]);
-
-  const nodeHistoryState = useNodeHistoryState({
-    active: historyOpen && Boolean(displayedEditorFile),
-    filePath: displayedEditorFile?.path ?? "",
-    fileTitle: displayedEditorFile?.title ?? "",
-    currentContent: displayedEditorFile?.content ?? "",
-    getCurrentContent: getHistoryCurrentContent,
-    onClose: handleHistoryClose,
-    onRestoreContent: handleHistoryRestore,
-  });
 
   // Flush unsaved edits on tab close, history pop, visibility hide, and unmount.
   React.useEffect(() => {
@@ -715,251 +482,49 @@ export function VaultWorkspace({
     };
   }, [commitVersionSnapshot, flushPendingSave, pendingWriteRef, saveStateRef]);
 
-  const handleOpenWikiLink = async (rawTarget: string) => {
-    try {
-      const found = resolveVaultTarget(vaultState.files, rawTarget);
-      if (found) {
-        await navigateToNote(found.path);
-        return;
-      }
-      const cleanStem = stripVaultExtension(normalizeVaultPath(rawTarget));
-      await flushPendingSave();
-      const createdPath = await createVaultNote("", cleanStem, undefined, {
-        kind: isCanvasFilePath(rawTarget) ? "canvas" : "note",
-      });
-      await syncLocalSnapshot();
-      setWorkspaceError(null);
-      openFileInWorkspace(createdPath, cleanStem);
-    } catch (err) {
-      setWorkspaceError(
-        err instanceof Error ? err.message : "Could not open or create linked note.",
-      );
-    }
-  };
+  const getHistoryCurrentContent = React.useCallback(() => {
+    const path = displayedEditorFile?.path;
+    return path && pendingWriteRef.current?.path === path
+      ? pendingWriteRef.current.content
+      : (displayedEditorFile?.content ?? "");
+  }, [displayedEditorFile, pendingWriteRef]);
 
-  const handleCreateFileDirect = React.useCallback(
-    async (kind: "note" | "canvas" | "database", folder = "") => {
-      try {
-        await flushPendingSave();
-        const targetFolder = folder || (saveParent ? readSavedParentFolder() : "");
-        const createdPath = await createVaultNote(targetFolder, "", undefined, { kind });
-        await syncLocalSnapshot();
-        setWorkspaceError(null);
-        openFileInWorkspace(createdPath, kind === "note" ? "" : undefined, {
-          showMoveTo: true,
-          saveParent: true,
-        });
-      } catch (err) {
-        setWorkspaceError(err instanceof Error ? err.message : "Could not create file.");
-      }
+  const handleHistoryRestore = React.useCallback(
+    (restored: string) => {
+      const targetPath = displayedEditorFile?.path;
+      if (!targetPath) return;
+      setVaultState((prev) => ({
+        ...prev,
+        files: prev.files.map((f) => (f.path === targetPath ? { ...f, content: restored } : f)),
+      }));
+      handleMarkdownChange(restored, targetPath);
+      setHistoryRestoreNonce((n) => n + 1);
+      void flushPendingSave();
     },
-    [flushPendingSave, openFileInWorkspace, saveParent, syncLocalSnapshot],
+    [displayedEditorFile?.path, flushPendingSave, handleMarkdownChange],
   );
 
-  const handleOpenOrCreateCanvas = async (sourceFile: VaultFileRecord) => {
-    try {
-      await flushPendingSave();
-      const linkedOutgoing = getOutgoingLinksForFile(vaultState.files, sourceFile).find((f) =>
-        isCanvasFilePath(f.path),
-      );
-      if (linkedOutgoing) {
-        await navigateToNote(linkedOutgoing.path);
-        return;
-      }
-      const linkedIncoming = getBacklinksForFile(vaultState.files, sourceFile.path).find((f) =>
-        isCanvasFilePath(f.path),
-      );
-      if (linkedIncoming) {
-        await navigateToNote(linkedIncoming.path);
-        return;
-      }
-      const sourceLabel = sourceFile.title.trim() || "New page";
-      const createdPath = await createVaultNote(
-        sourceFile.folder,
-        `${sourceLabel} Canvas`,
-        undefined,
-        {
-          kind: "canvas",
-          linkedTargets: sourceFile.title.trim() ? [sourceFile.title] : [],
-        },
-      );
-      await syncLocalSnapshot();
-      setWorkspaceError(null);
-      openFileInWorkspace(createdPath);
-    } catch (err) {
-      setWorkspaceError(
-        err instanceof Error ? err.message : "Could not open or create linked canvas.",
-      );
-    }
-  };
+  const handleHistoryClose = React.useCallback(() => setHistoryOpen(false), []);
+  const handleOpenHistory = React.useCallback(async () => {
+    const activePath = displayedEditorPathRef.current;
+    const liveContent =
+      activePath && pendingWriteRef.current?.path === activePath
+        ? pendingWriteRef.current.content
+        : filesRef.current.find((f) => f.path === activePath)?.content;
+    await flushPendingSave();
+    await commitVersionSnapshot(activePath, liveContent);
+    setHistoryOpen(true);
+  }, [commitVersionSnapshot, flushPendingSave, pendingWriteRef]);
 
-  const handleCreateFolderSubmit = React.useCallback(
-    async (e: React.FormEvent) => {
-      e.preventDefault();
-      if (!newFolderModal.name.trim()) return;
-      try {
-        await createVaultFolder(newFolderModal.name);
-        setNewFolderModal({ open: false, name: "" });
-        await syncLocalSnapshot();
-        setWorkspaceError(null);
-      } catch (err) {
-        setWorkspaceError(err instanceof Error ? err.message : "Could not create folder on disk.");
-      }
-    },
-    [newFolderModal.name, syncLocalSnapshot],
-  );
-
-  const handleRenameSubmit = React.useCallback(
-    async (e: React.FormEvent) => {
-      e.preventDefault();
-      if (!renameModal.file || !renameModal.targetPath.trim()) return;
-      try {
-        await flushPendingSave();
-        const oldPath = renameModal.file.path;
-        const nextPath = await renameOrMoveVaultNote(oldPath, renameModal.targetPath);
-        setRenameModal({ file: null, targetPath: "" });
-        await syncLocalSnapshot();
-        setWorkspaceError(null);
-        if (activeNotePath === oldPath) openFileInWorkspace(nextPath);
-      } catch (err) {
-        setWorkspaceError(err instanceof Error ? err.message : "Could not rename or move page.");
-      }
-    },
-    [activeNotePath, flushPendingSave, openFileInWorkspace, renameModal, syncLocalSnapshot],
-  );
-
-  const handleMoveNoteToFolder = React.useCallback(
-    async (targetFile: VaultFileRecord, targetFolder: string) => {
-      const cleanFolder = targetFolder.trim().replace(/^\/+|\/+$/g, "");
-      if (cleanFolder === targetFile.folder) return;
-      try {
-        await flushPendingSave();
-        const oldPath = targetFile.path;
-        const targetPath = cleanFolder ? `${cleanFolder}/${targetFile.name}` : targetFile.name;
-        const nextPath = await renameOrMoveVaultNote(oldPath, targetPath);
-        if (saveParent) writeSavedParentFolder(cleanFolder);
-        await syncLocalSnapshot();
-        setWorkspaceError(null);
-        if (activeNotePath === oldPath) {
-          openFileInWorkspace(nextPath, undefined, saveParent ? { saveParent: true } : undefined);
-        }
-      } catch (err) {
-        setWorkspaceError(
-          err instanceof Error ? err.message : "Could not move page to selected folder.",
-        );
-      }
-    },
-    [activeNotePath, flushPendingSave, openFileInWorkspace, saveParent, syncLocalSnapshot],
-  );
-
-  const executeDeleteNote = React.useCallback(
-    async (target: VaultFileRecord) => {
-      try {
-        const targetPath = target.path;
-        if (pendingWriteRef.current?.path === targetPath) pendingWriteRef.current = null;
-        await deleteVaultNote(targetPath);
-        notifyFileDeleted(targetPath);
-        setDeleteTarget(null);
-        await syncLocalSnapshot();
-        setWorkspaceError(null);
-        if (activeNotePath === targetPath) {
-          setSaveState("saved");
-          void handleCloseActiveFile();
-        }
-      } catch (err) {
-        setDeleteTarget(null);
-        setWorkspaceError(err instanceof Error ? err.message : "Could not delete page from disk.");
-      }
-    },
-    [
-      activeNotePath,
-      handleCloseActiveFile,
-      notifyFileDeleted,
-      pendingWriteRef,
-      setSaveState,
-      syncLocalSnapshot,
-    ],
-  );
-
-  const executeDeleteFolder = React.useCallback(
-    async (targetFolder: string) => {
-      try {
-        if (pendingWriteRef.current?.path.startsWith(`${targetFolder}/`)) {
-          pendingWriteRef.current = null;
-        }
-        await deleteVaultFolder(targetFolder);
-        setDeleteFolderTarget(null);
-        await syncLocalSnapshot();
-        setWorkspaceError(null);
-        if (
-          activeNotePath &&
-          (activeNotePath === targetFolder || activeNotePath.startsWith(`${targetFolder}/`))
-        ) {
-          setSaveState("saved");
-          void handleCloseActiveFile();
-        }
-      } catch (err) {
-        setDeleteFolderTarget(null);
-        setWorkspaceError(
-          err instanceof Error ? err.message : "Could not delete folder from local disk.",
-        );
-      }
-    },
-    [activeNotePath, handleCloseActiveFile, pendingWriteRef, setSaveState, syncLocalSnapshot],
-  );
-
-  const requestDeleteNote = React.useCallback(
-    (target: VaultFileRecord) => {
-      if (!confirmBeforeDeleteRef.current) {
-        void executeDeleteNote(target);
-        return;
-      }
-      setDeleteTarget(target);
-    },
-    [executeDeleteNote],
-  );
-
-  const requestDeleteFolder = React.useCallback(
-    (folderPath: string) => {
-      if (!confirmBeforeDeleteRef.current) {
-        void executeDeleteFolder(folderPath);
-        return;
-      }
-      setDeleteFolderTarget(folderPath);
-    },
-    [executeDeleteFolder],
-  );
-
-  const handleImportFiles = React.useCallback(
-    async (fileList: FileList | null) => {
-      if (!fileList || fileList.length === 0) return;
-      try {
-        let lastImported = "";
-        for (const f of Array.from(fileList)) {
-          if (!f.name.toLowerCase().endsWith(".md") && !f.type.includes("markdown")) continue;
-          const text = await f.text();
-          const targetName = await findAvailableNotePath(normalizeVaultPath(f.name));
-          await saveVaultFile(targetName, text, { requestPermission: true });
-          lastImported = targetName;
-        }
-        await syncLocalSnapshot();
-        setWorkspaceError(null);
-        if (lastImported) openFileInWorkspace(lastImported);
-      } catch (err) {
-        setWorkspaceError(err instanceof Error ? err.message : "Could not import Markdown files.");
-      }
-    },
-    [openFileInWorkspace, syncLocalSnapshot],
-  );
-
-  const handleConfigUpdated = React.useCallback((nextCfg: ModusVaultConfig) => {
-    setVaultState((prev) => ({
-      ...prev,
-      vaultPath: nextCfg.vaultPath,
-      vaultName: nextCfg.vaultName,
-      config: nextCfg,
-    }));
-  }, []);
+  const nodeHistoryState = useNodeHistoryState({
+    active: historyOpen && Boolean(displayedEditorFile),
+    filePath: displayedEditorFile?.path ?? "",
+    fileTitle: displayedEditorFile?.title ?? "",
+    currentContent: displayedEditorFile?.content ?? "",
+    getCurrentContent: getHistoryCurrentContent,
+    onClose: handleHistoryClose,
+    onRestoreContent: handleHistoryRestore,
+  });
 
   const applyConnectedVaultState = React.useCallback(
     async (next: VaultConnectionState, resetActiveNote = false) => {
@@ -978,6 +543,15 @@ export function VaultWorkspace({
     [hasActiveRouteNote, routeMode, router, setSaveState, setTheme],
   );
 
+  const handleConfigUpdated = React.useCallback((nextCfg: ModusVaultConfig) => {
+    setVaultState((prev) => ({
+      ...prev,
+      vaultPath: nextCfg.vaultPath,
+      vaultName: nextCfg.vaultName,
+      config: nextCfg,
+    }));
+  }, []);
+
   const handleSyncDiskPermission = React.useCallback(async () => {
     try {
       await applyConnectedVaultState(await grantSavedVaultPermission(), false);
@@ -990,6 +564,7 @@ export function VaultWorkspace({
 
   const handleSwitchSavedVault = React.useCallback(
     async (vaultId: string) => {
+      closeMobileSidebar();
       setVaultSwitcherBusyId(vaultId);
       try {
         await flushPendingSave();
@@ -1002,10 +577,10 @@ export function VaultWorkspace({
         setVaultSwitcherBusyId(null);
       }
     },
-    [applyConnectedVaultState, flushPendingSave],
+    [applyConnectedVaultState, closeMobileSidebar, flushPendingSave],
   );
 
-  const handleCreateOrOpenVaultInWorkspace = React.useCallback(async () => {
+  const handleAddNewVault = React.useCallback(async () => {
     closeMobileSidebar();
     if (isNativeAppVaultSupported()) {
       await flushPendingSave();
@@ -1029,116 +604,46 @@ export function VaultWorkspace({
     }
   }, [applyConnectedVaultState, closeMobileSidebar, flushPendingSave]);
 
-  const handleToggleFavorite = React.useCallback(async (target: VaultFileRecord) => {
-    try {
-      const updated = await togglePinnedNote(target.path);
-      const next = getCachedVaultSnapshot() ?? (await loadVaultSnapshot());
-      setVaultState({ ...next, config: updated ?? next.config });
-      setWorkspaceError(null);
-    } catch (err) {
-      setWorkspaceError(err instanceof Error ? err.message : "Could not update Favorites.");
-    }
-  }, []);
-
-  const handleToggleFolder = React.useCallback((fp: string) => {
-    setExpandedFolders((prev) => ({ ...prev, [fp]: !(prev[fp] ?? true) }));
-  }, []);
+  const handleToggleFolder = React.useCallback(
+    (fp: string) => setExpandedFolders((prev) => ({ ...prev, [fp]: !(prev[fp] ?? true) })),
+    [],
+  );
   const handleSelectNote = React.useCallback(
     (np: string) => void navigateToNote(np),
     [navigateToNote],
   );
   const handleNewNoteInFolder = React.useCallback(
-    (fp: string) => void handleCreateFileDirect("note", fp),
-    [handleCreateFileDirect],
+    (fp: string) => void fileOps.handleCreateFileDirect("note", fp),
+    [fileOps],
   );
-  const handleOpenRenameModal = React.useCallback((target: VaultFileRecord) => {
-    setRenameModal({ file: target, targetPath: target.path });
-  }, []);
+  const handleCreateFileCb = React.useCallback(
+    (kind: "note" | "canvas" | "database", folder?: string) =>
+      void fileOps.handleCreateFileDirect(kind, folder),
+    [fileOps],
+  );
+  const handleOpenRenameModal = React.useCallback(
+    (target: VaultFileRecord) => setRenameModal({ file: target, targetPath: target.path }),
+    [],
+  );
   const handleThemeChange = React.useCallback((nextTheme: "light" | "dark" | "system") => {
     void updateConfigOverrides({ theme: nextTheme })
       .then((cfg) => setVaultState((prev) => ({ ...prev, config: cfg })))
       .catch(() => {});
   }, []);
-
-  const handleDuplicatePage = React.useCallback(
-    async (target: VaultFileRecord) => {
-      try {
-        await flushPendingSave();
-        const latestContent =
-          pendingWriteRef.current?.path === target.path
-            ? pendingWriteRef.current.content
-            : (filesRef.current.find((f) => f.path === target.path)?.content ?? target.content);
-        const newId = generatePageId();
-        let nextContent = latestContent;
-        const fmMatch = nextContent.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-        if (fmMatch) {
-          const updatedFm = /^id:\s*.*$/im.test(fmMatch[1])
-            ? fmMatch[1].replace(/^id:\s*.*$/im, `id: ${newId}`)
-            : `id: ${newId}\n${fmMatch[1]}`;
-          nextContent = `---\n${updatedFm}\n---${nextContent.slice(fmMatch[0].length)}`;
-        } else {
-          nextContent = `---\nid: ${newId}\n---\n\n${nextContent}`;
-        }
-        const trimmedTitle = target.title.trim();
-        const copyTitle = trimmedTitle ? `${trimmedTitle} (copy)` : "";
-        if (copyTitle) {
-          const h1Re = /^[ \t]*#[ \t]+[^\r\n]*/m;
-          if (h1Re.test(nextContent)) nextContent = nextContent.replace(h1Re, `# ${copyTitle}`);
-        }
-        const createdPath = await createVaultNote(target.folder, copyTitle, nextContent, {
-          kind: isCanvasFilePath(target.path)
-            ? "canvas"
-            : isDatabaseFilePath(target.path)
-              ? "database"
-              : "note",
-        });
-        await syncLocalSnapshot();
-        setWorkspaceError(null);
-        openFileInWorkspace(createdPath, copyTitle);
-      } catch (err) {
-        setWorkspaceError(err instanceof Error ? err.message : "Could not duplicate page.");
-      }
-    },
-    [flushPendingSave, openFileInWorkspace, pendingWriteRef, syncLocalSnapshot],
-  );
-
-  const handleOpenGraphMap = React.useCallback(() => {
-    if (hasActiveRouteNote || routeMode !== "overview") router.replace("/map");
-    else router.push("/map");
-  }, [hasActiveRouteNote, routeMode, router]);
-
-  const handleDownloadActiveFile = React.useCallback(() => {
-    if (!displayedEditorFile) return;
-    const latestContent =
-      pendingWriteRef.current?.path === displayedEditorFile.path
-        ? pendingWriteRef.current.content
-        : displayedEditorFile.content;
-    downloadMarkdownFile({ ...displayedEditorFile, content: latestContent });
-  }, [displayedEditorFile, pendingWriteRef]);
-
   const handleOpenDeviceSyncSettings = React.useCallback(() => {
     setHistoryOpen(false);
     setSettingsInitialSection("sync");
     setSettingsOpen(true);
   }, []);
-
   const handleToggleSettings = React.useCallback(() => {
     setHistoryOpen(false);
     setSettingsInitialSection("vault");
     setSettingsOpen((prev) => !prev);
   }, []);
-
-  const handleCreateFileCb = React.useCallback(
-    (kind: "note" | "canvas" | "database", folder?: string) =>
-      void handleCreateFileDirect(kind, folder),
-    [handleCreateFileDirect],
-  );
-
   const handleVaultSwitcherOpenChange = React.useCallback((open: boolean) => {
     setVaultSwitcherOpen(open);
     if (open) void listSavedVaults().then(setSavedVaults);
   }, []);
-
   const handleOpenSearch = React.useCallback(() => setSearchOpen(true), []);
   const handleCloseSettings = React.useCallback(() => setSettingsOpen(false), []);
   const handleOpenNewFolder = React.useCallback(
@@ -1146,24 +651,9 @@ export function VaultWorkspace({
     [],
   );
   const handleRefreshVaultCb = React.useCallback(() => void refreshVault(), [refreshVault]);
-  const handleImportFilesCb = React.useCallback(
-    (files: FileList | null) => void handleImportFiles(files),
-    [handleImportFiles],
-  );
   const handleSyncDiskCb = React.useCallback(
     () => void handleSyncDiskPermission(),
     [handleSyncDiskPermission],
-  );
-  const handleSwitchVaultCb = React.useCallback(
-    (id: string) => {
-      closeMobileSidebar();
-      void handleSwitchSavedVault(id);
-    },
-    [closeMobileSidebar, handleSwitchSavedVault],
-  );
-  const handleAddNewVaultCb = React.useCallback(
-    () => void handleCreateOrOpenVaultInWorkspace(),
-    [handleCreateOrOpenVaultInWorkspace],
   );
 
   const deleteFolderStats = React.useMemo(
@@ -1251,7 +741,7 @@ export function VaultWorkspace({
         onRefreshVault={handleRefreshVaultCb}
         onCreateFile={handleCreateFileCb}
         onOpenSearch={handleOpenSearch}
-        onImportFiles={handleImportFilesCb}
+        onImportFiles={(files) => void fileOps.handleImportFiles(files)}
         onCloseSettings={handleCloseSettings}
         onCloseMobileSidebar={closeMobileSidebar}
         onToggleSettings={handleToggleSettings}
@@ -1259,15 +749,15 @@ export function VaultWorkspace({
         onToggleFolder={handleToggleFolder}
         onSelectNote={handleSelectNote}
         onNewNoteInFolder={handleNewNoteInFolder}
-        onDeleteFolder={requestDeleteFolder}
-        onTogglePin={(file) => void handleToggleFavorite(file)}
+        onDeleteFolder={fileOps.requestDeleteFolder}
+        onTogglePin={(file) => void fileOps.handleToggleFavorite(file)}
         onRenameMove={handleOpenRenameModal}
         onExportFile={downloadMarkdownFile}
-        onDeleteNote={requestDeleteNote}
+        onDeleteNote={fileOps.requestDeleteNote}
         onSyncDiskPermission={handleSyncDiskCb}
         onVaultSwitcherOpenChange={handleVaultSwitcherOpenChange}
-        onSwitchVault={handleSwitchVaultCb}
-        onAddNewVault={handleAddNewVaultCb}
+        onSwitchVault={(id) => void handleSwitchSavedVault(id)}
+        onAddNewVault={() => void handleAddNewVault()}
         onThemeChange={handleThemeChange}
       />
 
@@ -1309,155 +799,59 @@ export function VaultWorkspace({
           />
         )}
 
-        {settingsOpen ? (
-          <VaultSettingsView
-            key={settingsInitialSection}
-            initialSection={settingsInitialSection}
-            config={vaultState.config}
-            globalConfig={globalConfig}
-            vaultState={vaultState}
-            onBack={handleCloseSettings}
-            onConfigUpdated={handleConfigUpdated}
-            onGlobalConfigUpdated={setGlobalConfig}
-            onSyncDisk={handleSyncDiskCb}
-            onOpenOnboarding={() => {
-              setSettingsOpen(false);
-              setRevisitOnboarding(true);
-            }}
-            p2pConnectedCount={p2pConnectedCount}
-            lanSyncRoot={activeVaultRootForP2p}
-            onOpenDeviceSync={handleOpenDeviceSyncSettings}
-            updateStatus={updateStatus}
-            onCheckForUpdates={() => void checkForUpdates()}
-            onRestartAndUpdate={() => void restartAndUpdate()}
-          />
-        ) : historyOpen && displayedEditorFile ? (
-          <NodeHistoryDiffView
-            state={nodeHistoryState}
-            filePath={displayedEditorFile.path}
-            fileTitle={displayedEditorFile.title}
-            onClose={handleHistoryClose}
-          />
-        ) : displayedEditorFile ? (
-          isCanvasActive ? (
-            <VaultCanvasEditor
-              key={`canvas:${displayedEditorFile.path}:${historyRestoreNonce}`}
-              file={displayedEditorFile}
-              allFiles={vaultState.files}
-              folders={vaultState.folders}
-              saveState={saveState}
-              onRetrySave={handleRetrySave}
-              onChangeMarkdown={handleMarkdownChange}
-              onTogglePin={() => void handleToggleFavorite(displayedEditorFile)}
-              onOpenWikiLink={(target) => void handleOpenWikiLink(target)}
-              onOpenGraphMap={handleOpenGraphMap}
-              onDownloadMarkdown={handleDownloadActiveFile}
-              onOpenHistory={() => void handleOpenHistory()}
-              onCloseFile={() => void handleCloseActiveFile()}
-              onTitleChange={handleActiveTitleChange}
-              onDuplicatePage={(target) => void handleDuplicatePage(target)}
-              onRenameMovePage={handleOpenRenameModal}
-              onMoveToFolder={handleMoveNoteToFolder}
-              onDeletePage={requestDeleteNote}
-              onToggleTheme={handleThemeChange}
-            />
-          ) : isDatabaseActive ? (
-            <VaultDatabaseView
-              key={`db:${displayedEditorFile.path}:${historyRestoreNonce}`}
-              file={displayedEditorFile}
-              allFiles={vaultState.files}
-              settings={effectiveSettings}
-              saveState={saveState}
-              onRetrySave={handleRetrySave}
-              onChangeMarkdown={handleMarkdownChange}
-              onTogglePin={() => void handleToggleFavorite(displayedEditorFile)}
-              onOpenWikiLink={(target) => void handleOpenWikiLink(target)}
-              onDownloadMarkdown={handleDownloadActiveFile}
-              onOpenHistory={() => void handleOpenHistory()}
-              onCloseFile={() => void handleCloseActiveFile()}
-              onCreateStandaloneNote={async (title, body, folder) => {
-                try {
-                  const created = await createVaultNote(folder, title, body, { kind: "note" });
-                  await syncLocalSnapshot();
-                  return created;
-                } catch {
-                  return null;
-                }
-              }}
-              onUpdateExternalFile={async (relPath, nextMarkdown) => {
-                await saveVaultFile(relPath, nextMarkdown, { requestPermission: true });
-                await syncLocalSnapshot();
-              }}
-            />
-          ) : (
-            <BlockEditor
-              key={`note:${displayedEditorFile.path}:${historyRestoreNonce}`}
-              file={displayedEditorFile}
-              allFiles={vaultState.files}
-              folders={vaultState.folders}
-              settings={effectiveSettings}
-              saveState={saveState}
-              onRetrySave={handleRetrySave}
-              onChangeMarkdown={handleMarkdownChange}
-              onTitleChange={handleActiveTitleChange}
-              onIconChange={handleActiveIconChange}
-              onTogglePin={() => void handleToggleFavorite(displayedEditorFile)}
-              onOpenWikiLink={(target) => void handleOpenWikiLink(target)}
-              onOpenOrCreateCanvas={(src) => void handleOpenOrCreateCanvas(src)}
-              vaultName={vaultState.vaultName}
-              onDownloadMarkdown={handleDownloadActiveFile}
-              onOpenHistory={() => void handleOpenHistory()}
-              onCloseFile={() => void handleCloseActiveFile()}
-              onImportMarkdown={() => importInputRef.current?.click()}
-              onDuplicatePage={(target) => void handleDuplicatePage(target)}
-              onRenameMovePage={handleOpenRenameModal}
-              onMoveToFolder={handleMoveNoteToFolder}
-              autoOpenMoveTo={showMoveTo}
-              onDeletePage={requestDeleteNote}
-              onCreateStandaloneNote={async (title, body, folder) => {
-                try {
-                  const created = await createVaultNote(folder, title, body, { kind: "note" });
-                  await syncLocalSnapshot();
-                  return created;
-                } catch {
-                  return null;
-                }
-              }}
-              onUpdateExternalFile={async (relPath, nextMarkdown) => {
-                await saveVaultFile(relPath, nextMarkdown, { requestPermission: true });
-                await syncLocalSnapshot();
-              }}
-            />
-          )
-        ) : routeMode === "map" ? (
-          <VaultGraphMap
-            vaultName={vaultState.vaultName}
-            files={vaultState.files}
-            activeNotePath={activeNotePath}
-            onOpenFile={(path) => void navigateToNote(path)}
-            onNewPage={() => void handleCreateFileDirect("note")}
-            onNewCanvas={() => void handleCreateFileDirect("canvas")}
-          />
-        ) : routeMode === "canvas" ? (
-          <EmptyCanvasState
-            vaultName={vaultState.vaultName}
-            onCreateCanvas={() => void handleCreateFileDirect("canvas")}
-            onOpenGraphMap={handleOpenGraphMap}
-          />
-        ) : (
-          <VaultLibraryView
-            mode={routeMode === "overview" ? "home" : "library"}
-            files={vaultState.files}
-            folders={vaultState.folders}
-            recentEntries={vaultState.config.recentFiles}
-            onOpenNote={(path) => void navigateToNote(path)}
-            onNewPage={(folder = "") => void handleCreateFileDirect("note", folder)}
-            onToggleFavorite={(target) => void handleToggleFavorite(target)}
-            onRenameMove={(target) => setRenameModal({ file: target, targetPath: target.path })}
-            onExportFile={downloadMarkdownFile}
-            onDeleteNote={(target) => setDeleteTarget(target)}
-          />
-        )}
+        <WorkspaceContentOutlet
+          routeMode={routeMode}
+          settingsOpen={settingsOpen}
+          settingsInitialSection={settingsInitialSection}
+          historyOpen={historyOpen}
+          historyRestoreNonce={historyRestoreNonce}
+          nodeHistoryState={nodeHistoryState}
+          displayedEditorFile={displayedEditorFile}
+          activeNotePath={activeNotePath}
+          isCanvasActive={isCanvasActive}
+          isDatabaseActive={isDatabaseActive}
+          showMoveTo={showMoveTo}
+          vaultState={vaultState}
+          vaultConfig={vaultState.config}
+          globalConfig={globalConfig}
+          effectiveSettings={effectiveSettings}
+          saveState={saveState}
+          p2pConnectedCount={p2pConnectedCount}
+          lanSyncRoot={activeVaultRootForP2p}
+          updateStatus={updateStatus}
+          importInputRef={importInputRef}
+          onCloseSettings={handleCloseSettings}
+          onConfigUpdated={handleConfigUpdated}
+          onGlobalConfigUpdated={setGlobalConfig}
+          onSyncDisk={handleSyncDiskCb}
+          onOpenOnboarding={() => {
+            setSettingsOpen(false);
+            setRevisitOnboarding(true);
+          }}
+          onOpenDeviceSync={handleOpenDeviceSyncSettings}
+          onCheckForUpdates={() => void checkForUpdates()}
+          onRestartAndUpdate={() => void restartAndUpdate()}
+          onHistoryClose={handleHistoryClose}
+          onOpenHistory={() => void handleOpenHistory()}
+          onRetrySave={handleRetrySave}
+          onChangeMarkdown={handleMarkdownChange}
+          onTitleChange={handleActiveTitleChange}
+          onIconChange={handleActiveIconChange}
+          onTogglePin={(file) => void fileOps.handleToggleFavorite(file)}
+          onOpenWikiLink={(target) => void fileOps.handleOpenWikiLink(target)}
+          onOpenGraphMap={handleOpenGraphMap}
+          onOpenOrCreateCanvas={(src) => void fileOps.handleOpenOrCreateCanvas(src)}
+          onDownloadActiveFile={fileOps.handleDownloadActiveFile}
+          onCloseActiveFile={() => void handleCloseActiveFile()}
+          onDuplicatePage={(target) => void fileOps.handleDuplicatePage(target)}
+          onRenameMovePage={handleOpenRenameModal}
+          onMoveToFolder={fileOps.handleMoveNoteToFolder}
+          onDeletePage={fileOps.requestDeleteNote}
+          onThemeChange={handleThemeChange}
+          onOpenNote={handleSelectNote}
+          onCreateFile={handleCreateFileCb}
+          syncLocalSnapshot={syncLocalSnapshot}
+        />
       </SidebarInset>
 
       {searchOpen && (
@@ -1497,9 +891,9 @@ export function VaultWorkspace({
               />
             );
           }}
-          onOpenNote={(path) => void navigateToNote(path)}
+          onOpenNote={handleSelectNote}
           onNavigateRoute={(href) => router.push(href)}
-          onCreateFile={(kind) => void handleCreateFileDirect(kind)}
+          onCreateFile={handleCreateFileCb}
           onNewFolder={handleOpenNewFolder}
           onOpenSync={() => setP2pDialogOpen(true)}
           onOpenSettings={() => {
@@ -1508,8 +902,8 @@ export function VaultWorkspace({
           }}
           onRefreshVault={handleRefreshVaultCb}
           onToggleTheme={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-          onToggleFavorite={(target) => void handleToggleFavorite(target)}
-          onDuplicatePage={(target) => void handleDuplicatePage(target)}
+          onToggleFavorite={(target) => void fileOps.handleToggleFavorite(target)}
+          onDuplicatePage={(target) => void fileOps.handleDuplicatePage(target)}
           onRenameMovePage={handleOpenRenameModal}
           onExportPage={downloadMarkdownFile}
         />
@@ -1522,16 +916,22 @@ export function VaultWorkspace({
         deleteFolderTarget={deleteFolderTarget}
         deleteFolderStats={deleteFolderStats}
         onNewFolderChange={setNewFolderModal}
-        onNewFolderSubmit={(e) => void handleCreateFolderSubmit(e)}
+        onNewFolderSubmit={(e) => {
+          e.preventDefault();
+          void fileOps.handleCreateFolder(newFolderModal.name);
+        }}
         onRenameChange={setRenameModal}
-        onRenameSubmit={(e) => void handleRenameSubmit(e)}
+        onRenameSubmit={(e) => {
+          e.preventDefault();
+          void fileOps.handleRenameFile(renameModal.file, renameModal.targetPath);
+        }}
         onCancelDeleteNote={() => setDeleteTarget(null)}
         onConfirmDeleteNote={() => {
-          if (deleteTarget) void executeDeleteNote(deleteTarget);
+          if (deleteTarget) void fileOps.executeDeleteNote(deleteTarget);
         }}
         onCancelDeleteFolder={() => setDeleteFolderTarget(null)}
         onConfirmDeleteFolder={() => {
-          if (deleteFolderTarget) void executeDeleteFolder(deleteFolderTarget);
+          if (deleteFolderTarget) void fileOps.executeDeleteFolder(deleteFolderTarget);
         }}
       />
 
