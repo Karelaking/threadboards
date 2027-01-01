@@ -384,19 +384,6 @@ export function FloatingNavbar() {
                   <NavLabel compact={compact} icon={File02Icon} label="Docs" />
                 </NavigationMenuLink>
               </NavigationMenuItem>
-
-              <NavigationMenuItem>
-                <NavigationMenuLink
-                  href={resolved.href}
-                  aria-label={resolved.label}
-                  {...(downloadExternal
-                    ? { target: "_blank", rel: "noopener noreferrer" }
-                    : undefined)}
-                  className="h-13.5 gap-0 rounded-full bg-brand-purple-soft p-3.75 text-sm font-medium text-brand-purple transition-[padding] hover:bg-brand-purple/20 focus-visible:ring-ring/70"
-                >
-                  <NavLabel compact={compact} icon={DownloadBarDownIcon} label="Download" />
-                </NavigationMenuLink>
-              </NavigationMenuItem>
             </NavigationMenuList>
           </NavigationMenu>
         </div>
