@@ -40,151 +40,18 @@ export interface CanvasPropertyBarProps {
   onAnnounce: (message: string) => void;
 }
 
-const STROKE_SWATCHES = [
-  "#1e1e1e",
-  "#495057",
-  "#e03131",
-  "#f08c00",
-  "#2f9e44",
-  "#1971c2",
-  "#6741d9",
-  "#c2255c",
-] as const;
+import {
+  applyCanvasStylePatch,
+  bumpElementVersion,
+  FILL_SWATCHES,
+  FONT_OPTIONS,
+  FONT_SIZES,
+  SlidersMicroGlyph,
+  STROKE_SWATCHES,
+  StrokeStyleGlyph,
+  StrokeWidthGlyph,
+} from "@/components/canvas/toolbar/canvas-style-utils";
 
-const FILL_SWATCHES = [
-  "transparent",
-  "#f8f9fa",
-  "#e9ecef",
-  "#ffc9c9",
-  "#ffec99",
-  "#b2f2bb",
-  "#a5d8ff",
-  "#d0bfff",
-] as const;
-
-function bumpElementVersion(el: Record<string, unknown>): Record<string, unknown> {
-  const prevVersion = typeof el.version === "number" ? el.version : 0;
-  return {
-    ...el,
-    version: prevVersion + 1,
-    versionNonce: Math.floor(Math.random() * 2_000_000_000),
-    updated: Date.now(),
-  };
-}
-
-/**
- * Applies a style patch both to Excalidraw's active defaults (for the next drawn item)
- * and to every currently selected element on the canvas.
- */
-function applyCanvasStylePatch(
-  api: ExcalidrawImperativeAPI | null,
-  appStatePatch: Record<string, unknown>,
-  elementPatcher: (el: Record<string, unknown>) => Record<string, unknown> | null,
-) {
-  if (!api) return;
-  const appState = api.getAppState();
-  const selectedIds = appState.selectedElementIds as Record<string, boolean> | undefined;
-  const hasSelected = selectedIds ? Object.values(selectedIds).some(Boolean) : false;
-
-  if (!hasSelected) {
-    api.updateScene({
-      appState: appStatePatch as Parameters<ExcalidrawImperativeAPI["updateScene"]>[0]["appState"],
-    });
-    return;
-  }
-
-  const elements = api.getSceneElementsIncludingDeleted() as unknown as Array<
-    Record<string, unknown>
-  >;
-  let changed = false;
-  const nextElements = elements.map((el) => {
-    const id = typeof el.id === "string" ? el.id : "";
-    if (!id || !selectedIds?.[id] || el.isDeleted === true) return el;
-    const patched = elementPatcher(el);
-    if (!patched) return el;
-    changed = true;
-    return bumpElementVersion({ ...el, ...patched });
-  });
-
-  api.updateScene({
-    elements: (changed ? nextElements : undefined) as unknown as Parameters<
-      ExcalidrawImperativeAPI["updateScene"]
-    >[0]["elements"],
-    appState: appStatePatch as Parameters<ExcalidrawImperativeAPI["updateScene"]>[0]["appState"],
-  });
-}
-
-function StrokeWidthGlyph({ width }: { width: number }) {
-  const strokeW = width >= 4 ? 3.5 : width >= 2 ? 2.25 : 1.25;
-  return (
-    <svg viewBox="0 0 20 20" fill="none" className="size-4" aria-hidden="true">
-      <line
-        x1="3"
-        y1="10"
-        x2="17"
-        y2="10"
-        stroke="currentColor"
-        strokeWidth={strokeW}
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function StrokeStyleGlyph({ style }: { style: "solid" | "dashed" | "dotted" }) {
-  const dash = style === "dashed" ? "4 3" : style === "dotted" ? "1.2 3.2" : undefined;
-  return (
-    <svg viewBox="0 0 20 20" fill="none" className="size-4" aria-hidden="true">
-      <line
-        x1="2.5"
-        y1="10"
-        x2="17.5"
-        y2="10"
-        stroke="currentColor"
-        strokeWidth={2}
-        strokeLinecap="round"
-        strokeDasharray={dash}
-      />
-    </svg>
-  );
-}
-
-function SlidersMicroGlyph() {
-  return (
-    <svg
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-      strokeLinecap="round"
-      className="size-3.5"
-      aria-hidden="true"
-    >
-      <path d="M3 6h8M15 6h2M3 14h2M9 14h8" />
-      <circle cx="13" cy="6" r="1.8" />
-      <circle cx="7" cy="14" r="1.8" />
-    </svg>
-  );
-}
-
-const FONT_OPTIONS = [
-  { value: 1, label: "Hand", sample: "Aa", className: "font-serif italic" },
-  { value: 2, label: "Sans", sample: "Aa", className: "font-sans" },
-  { value: 3, label: "Mono", sample: "Aa", className: "font-mono" },
-] as const;
-
-const FONT_SIZES = [
-  { value: 16, label: "S" },
-  { value: 20, label: "M" },
-  { value: 28, label: "L" },
-  { value: 36, label: "XL" },
-] as const;
-
-/**
- * Slim floating horizontal property pill (~36px tall, ~85% smaller than Excalidraw's
- * vertical left sidebar) that surfaces the exact controls for the active shape or
- * drawing tool immediately with zero extra clicks.
- */
 export function CanvasPropertyBar({
   apiRef,
   styleState,
@@ -200,30 +67,24 @@ export function CanvasPropertyBar({
   const showArrowheads = kind === "arrow";
 
   const handleStrokeColor = (color: string) => {
-    applyCanvasStylePatch(
-      apiRef.current,
-      { currentItemStrokeColor: color },
-      () => ({ strokeColor: color }),
-    );
+    applyCanvasStylePatch(apiRef.current, { currentItemStrokeColor: color }, () => ({
+      strokeColor: color,
+    }));
     onAnnounce(`Stroke color updated`);
   };
 
   const handleFillColor = (color: string) => {
-    applyCanvasStylePatch(
-      apiRef.current,
-      { currentItemBackgroundColor: color },
-      () => ({ backgroundColor: color }),
-    );
+    applyCanvasStylePatch(apiRef.current, { currentItemBackgroundColor: color }, () => ({
+      backgroundColor: color,
+    }));
     onAnnounce(color === "transparent" ? "Fill cleared" : "Fill color updated");
   };
 
   const handleCycleStrokeWidth = () => {
     const next = styleState.strokeWidth >= 4 ? 1 : styleState.strokeWidth >= 2 ? 4 : 2;
-    applyCanvasStylePatch(
-      apiRef.current,
-      { currentItemStrokeWidth: next },
-      () => ({ strokeWidth: next }),
-    );
+    applyCanvasStylePatch(apiRef.current, { currentItemStrokeWidth: next }, () => ({
+      strokeWidth: next,
+    }));
     onAnnounce(`Stroke width ${next === 1 ? "thin" : next === 2 ? "bold" : "extra bold"}`);
   };
 
@@ -234,76 +95,56 @@ export function CanvasPropertyBar({
         : styleState.strokeStyle === "dashed"
           ? "dotted"
           : "solid";
-    applyCanvasStylePatch(
-      apiRef.current,
-      { currentItemStrokeStyle: next },
-      () => ({ strokeStyle: next }),
-    );
+    applyCanvasStylePatch(apiRef.current, { currentItemStrokeStyle: next }, () => ({
+      strokeStyle: next,
+    }));
     onAnnounce(`Stroke style ${next}`);
   };
 
   const handleFillStyle = (fillStyle: "hachure" | "cross-hatch" | "solid") => {
-    applyCanvasStylePatch(
-      apiRef.current,
-      { currentItemFillStyle: fillStyle },
-      () => ({ fillStyle }),
-    );
+    applyCanvasStylePatch(apiRef.current, { currentItemFillStyle: fillStyle }, () => ({
+      fillStyle,
+    }));
   };
 
   const handleRoughness = (roughness: 0 | 1 | 2) => {
-    applyCanvasStylePatch(
-      apiRef.current,
-      { currentItemRoughness: roughness },
-      () => ({ roughness }),
-    );
+    applyCanvasStylePatch(apiRef.current, { currentItemRoughness: roughness }, () => ({
+      roughness,
+    }));
   };
 
   const handleRoundness = (mode: "sharp" | "round") => {
     const nextRoundness = mode === "sharp" ? null : { type: kind === "shape" ? 3 : 2 };
-    applyCanvasStylePatch(
-      apiRef.current,
-      { currentItemRoundness: mode },
-      () => ({ roundness: nextRoundness }),
-    );
+    applyCanvasStylePatch(apiRef.current, { currentItemRoundness: mode }, () => ({
+      roundness: nextRoundness,
+    }));
   };
 
   const handleOpacity = (opacity: number) => {
-    applyCanvasStylePatch(
-      apiRef.current,
-      { currentItemOpacity: opacity },
-      () => ({ opacity }),
-    );
+    applyCanvasStylePatch(apiRef.current, { currentItemOpacity: opacity }, () => ({ opacity }));
   };
 
   const handleFontFamily = (fontFamily: number) => {
-    applyCanvasStylePatch(
-      apiRef.current,
-      { currentItemFontFamily: fontFamily },
-      (el) => (el.type === "text" ? { fontFamily } : null),
+    applyCanvasStylePatch(apiRef.current, { currentItemFontFamily: fontFamily }, (el) =>
+      el.type === "text" ? { fontFamily } : null,
     );
   };
 
   const handleFontSize = (fontSize: number) => {
-    applyCanvasStylePatch(
-      apiRef.current,
-      { currentItemFontSize: fontSize },
-      (el) => (el.type === "text" ? { fontSize } : null),
+    applyCanvasStylePatch(apiRef.current, { currentItemFontSize: fontSize }, (el) =>
+      el.type === "text" ? { fontSize } : null,
     );
   };
 
   const handleTextAlign = (textAlign: "left" | "center" | "right") => {
-    applyCanvasStylePatch(
-      apiRef.current,
-      { currentItemTextAlign: textAlign },
-      (el) => (el.type === "text" ? { textAlign } : null),
+    applyCanvasStylePatch(apiRef.current, { currentItemTextAlign: textAlign }, (el) =>
+      el.type === "text" ? { textAlign } : null,
     );
   };
 
   const handleEndArrowhead = (endArrowhead: string | null) => {
-    applyCanvasStylePatch(
-      apiRef.current,
-      { currentItemEndArrowhead: endArrowhead },
-      (el) => (el.type === "arrow" ? { endArrowhead } : null),
+    applyCanvasStylePatch(apiRef.current, { currentItemEndArrowhead: endArrowhead }, (el) =>
+      el.type === "arrow" ? { endArrowhead } : null,
     );
   };
 
@@ -312,7 +153,9 @@ export function CanvasPropertyBar({
     if (!api) return;
     const selectedIds = api.getAppState().selectedElementIds as Record<string, boolean> | undefined;
     if (!selectedIds) return;
-    const elements = [...(api.getSceneElementsIncludingDeleted() as unknown as Array<Record<string, unknown>>)];
+    const elements = [
+      ...(api.getSceneElementsIncludingDeleted() as unknown as Array<Record<string, unknown>>),
+    ];
     const selected: Array<Record<string, unknown>> = [];
     const rest: Array<Record<string, unknown>> = [];
     for (const el of elements) {
@@ -338,7 +181,9 @@ export function CanvasPropertyBar({
     if (!api) return;
     const selectedIds = api.getAppState().selectedElementIds as Record<string, boolean> | undefined;
     if (!selectedIds) return;
-    const elements = api.getSceneElementsIncludingDeleted() as unknown as Array<Record<string, unknown>>;
+    const elements = api.getSceneElementsIncludingDeleted() as unknown as Array<
+      Record<string, unknown>
+    >;
     const next = elements.map((el) => {
       const id = typeof el.id === "string" ? el.id : "";
       if (id && selectedIds[id] && el.isDeleted !== true) {
