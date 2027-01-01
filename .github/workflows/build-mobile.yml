@@ -195,7 +195,7 @@ jobs:
         run: rm -f "${RUNNER_TEMP}/release.keystore" "${RUNNER_TEMP}/debug.keystore" "${RUNNER_TEMP}/threadboard-aligned.apk"
 
       - name: Upload Android APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: threadboard-android-apk
           path: dist-mobile/*.apk
@@ -324,7 +324,7 @@ jobs:
           fi
 
       - name: Upload iOS IPA artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: threadboard-ios-ipa
           path: dist-mobile/*.ipa
