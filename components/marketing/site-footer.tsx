@@ -1,15 +1,13 @@
 import * as React from "react";
 import { PikaIcon } from "@pikaicons/react";
-import {
-  ArrowRightIcon,
-  GithubIcon,
-  GridDashboard02Icon,
-  LayerThreeIcon,
-} from "@pikaicons/core-free";
+import { ArrowRightIcon, GridDashboard02Icon, LayerThreeIcon } from "@pikaicons/core-free";
 
 import "./landing-animations.css";
 import { BrandLogo } from "@/components/shared/brand-logo";
-import { BackToTopLaunchButton, FooterLiquidActionPair } from "@/components/marketing/site-footer-client";
+import {
+  BackToTopLaunchButton,
+  FooterLiquidActionPair,
+} from "@/components/marketing/site-footer-client";
 
 type ProductSlug = "threadboard" | "fakeapi" | "schemaflow" | "tscollection";
 
@@ -17,26 +15,30 @@ const FOOTER_PRODUCTS: ReadonlyArray<{
   slug: ProductSlug;
   name: string;
   href: string;
+  external?: boolean;
 }> = [
   {
     slug: "threadboard",
     name: "Threadboard",
-    href: "https://github.com/Karelaking/modus",
+    href: "#top",
   },
   {
     slug: "fakeapi",
     name: "FakeAPI Studio",
     href: "https://github.com/Karelaking/fack-api-studio",
+    external: true,
   },
   {
     slug: "schemaflow",
     name: "SchemaFlow",
     href: "https://github.com/Karelaking/schema-flow",
+    external: true,
   },
   {
     slug: "tscollection",
     name: "TSCollection",
     href: "https://github.com/Karelaking/ts-collections",
+    external: true,
   },
 ];
 
@@ -48,15 +50,11 @@ const WORKSPACE_LINKS = [
   { label: "Help & Docs", href: "/docs" },
 ] as const;
 
-const OPEN_SOURCE_LINKS = [
-  { label: "GitHub Profile", href: "https://github.com/Karelaking", external: true },
-  { label: "Source Code", href: "https://github.com/Karelaking/modus", external: true },
-  { label: "Issues & Ideas", href: "https://github.com/Karelaking/modus/issues", external: true },
-  {
-    label: "All Repositories",
-    href: "https://github.com/Karelaking?tab=repositories",
-    external: true,
-  },
+const PRODUCT_LINKS = [
+  { label: "Home", href: "/home" },
+  { label: "Library", href: "/library" },
+  { label: "Canvas", href: "/canvas" },
+  { label: "Vault Map", href: "/map" },
 ] as const;
 
 /**
@@ -662,20 +660,25 @@ export function SiteFooter() {
                     <li key={product.name}>
                       <a
                         href={product.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        {...(product.external
+                          ? { target: "_blank", rel: "noopener noreferrer" }
+                          : undefined)}
                         className="group inline-flex min-h-11 items-center gap-2 rounded-md px-1 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand-purple focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none sm:min-h-9"
                       >
                         <ProductInlineMicroSvg slug={product.slug} />
                         <span className="transition-colors group-hover:text-brand-purple">
                           {product.name}
                         </span>
-                        <PikaIcon
-                          icon={ArrowRightIcon}
-                          className="size-3 shrink-0 -rotate-45 opacity-55 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100 motion-reduce:transition-none"
-                          aria-hidden="true"
-                        />
-                        <span className="sr-only"> (opens in a new tab)</span>
+                        {product.external && (
+                          <>
+                            <PikaIcon
+                              icon={ArrowRightIcon}
+                              className="size-3 shrink-0 -rotate-45 opacity-55 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100 motion-reduce:transition-none"
+                              aria-hidden="true"
+                            />
+                            <span className="sr-only"> (opens in a new tab)</span>
+                          </>
+                        )}
                       </a>
                     </li>
                   ))}
@@ -709,39 +712,19 @@ export function SiteFooter() {
             <div>
               <h2 className="flex items-center gap-2 border-b border-border/80 pb-2 font-heading text-base font-semibold tracking-tight text-foreground">
                 <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-brand-purple-soft text-brand-purple">
-                  <PikaIcon icon={GithubIcon} className="size-3.5" aria-hidden="true" />
+                  <PikaIcon icon={LayerThreeIcon} className="size-3.5" aria-hidden="true" />
                 </span>
-                <span>Open Source</span>
+                <span>Product</span>
               </h2>
-              <nav aria-label="Footer open-source links" className="mt-3">
+              <nav aria-label="Footer product links" className="mt-3">
                 <ul className="flex flex-col gap-1">
-                  {OPEN_SOURCE_LINKS.map((item) => (
-                    <li key={item.label}>
+                  {PRODUCT_LINKS.map((item) => (
+                    <li key={item.href}>
                       <a
                         href={item.href}
-                        {...(item.external
-                          ? { target: "_blank", rel: "noopener noreferrer" }
-                          : undefined)}
-                        className="group inline-flex min-h-11 items-center gap-1.5 rounded-md px-1 py-1 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand-purple focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none sm:min-h-9"
+                        className="inline-flex min-h-11 items-center rounded-md px-1 py-1 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand-purple focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none sm:min-h-9"
                       >
-                        {item.external && (
-                          <PikaIcon
-                            icon={GithubIcon}
-                            className="size-3.5 shrink-0"
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span>{item.label}</span>
-                        {item.external && (
-                          <>
-                            <PikaIcon
-                              icon={ArrowRightIcon}
-                              className="size-3 shrink-0 -rotate-45 opacity-55 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100 motion-reduce:transition-none"
-                              aria-hidden="true"
-                            />
-                            <span className="sr-only"> (opens in a new tab)</span>
-                          </>
-                        )}
+                        {item.label}
                       </a>
                     </li>
                   ))}

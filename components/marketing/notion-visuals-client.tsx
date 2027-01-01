@@ -4,10 +4,7 @@ import * as React from "react";
 import { PikaIcon } from "@pikaicons/react";
 import { DownloadBarDownIcon, LayerThreeIcon } from "@pikaicons/core-free";
 
-import {
-  HeroDownloadSplitButton,
-  useAutoDownload,
-} from "@/components/marketing/download-button";
+import { HeroDownloadSplitButton, useAutoDownload } from "@/components/marketing/download-button";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "cn";
 
@@ -251,7 +248,7 @@ export function HeroCtaWithPlanes() {
   const rightHover = useHoverDensity();
 
   return (
-    <div className="mt-2 flex w-full flex-col items-start gap-2.5 sm:mt-6 sm:w-auto sm:flex-row sm:items-start sm:justify-center sm:gap-4">
+    <div className="mt-2 flex w-full flex-col items-start gap-2.5 sm:mt-6 sm:w-auto sm:flex-row sm:items-center sm:justify-center sm:gap-4">
       <div
         onMouseEnter={leftHover.onMouseEnter}
         onMouseLeave={leftHover.onMouseLeave}

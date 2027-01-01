@@ -27,9 +27,9 @@ function getConfiguredRepo(): string {
   return GITHUB_RELEASE_REPO;
 }
 
-async function getLatestReleaseCached(): Promise<LatestReleasePayload | null> {
+async function getLatestReleaseCached(forceRefresh = false): Promise<LatestReleasePayload | null> {
   const now = Date.now();
-  if (cachedRelease && now - cachedRelease.fetchedAt < CACHE_TTL_MS) {
+  if (!forceRefresh && cachedRelease && now - cachedRelease.fetchedAt < CACHE_TTL_MS) {
     return cachedRelease.payload;
   }
 
@@ -74,14 +74,25 @@ export async function GET(request: Request) {
   const os: DetectedOs = VALID_OS.has(rawOs) ? rawOs : "unknown";
   const arch: DetectedArch = VALID_ARCH.has(rawArch) ? rawArch : "unknown";
 
-  const release = await getLatestReleaseCached();
+  let release = await getLatestReleaseCached();
 
   let targetUrl = release?.releaseUrl || RELEASES_LATEST_URL;
   let trackedOs: DetectedOs = os;
   let trackedArch: DetectedArch = arch;
   let trackedFormat = "releases-page";
   let trackedAsset = "releases-page";
-  const trackedVersion = release?.version || "latest";
+  let trackedVersion = release?.version || "latest";
+
+  // If a specific requested asset isn't in the cached release (e.g. a release was just
+  // updated/renamed), refresh once from GitHub before falling back.
+  if (release && requestedAsset && !release.assets.some((a) => a.name === requestedAsset)) {
+    const refreshed = await getLatestReleaseCached(true);
+    if (refreshed) {
+      release = refreshed;
+      trackedVersion = refreshed.version || "latest";
+      targetUrl = refreshed.releaseUrl || RELEASES_LATEST_URL;
+    }
+  }
 
   if (release) {
     const exactAsset = requestedAsset
@@ -96,14 +107,22 @@ export async function GET(request: Request) {
       trackedAsset = exactAsset.name;
     } else {
       const resolved = resolveDownloadForPlatform(release, { os, arch });
-      targetUrl = resolved.href;
+      // Never assign `resolved.href` here — it points back to `/api/download?...`,
+      // which would cause an infinite 302 redirect loop.
       if (resolved.asset) {
+        targetUrl = resolved.asset.url;
         trackedOs = resolved.asset.os;
         trackedArch = resolved.asset.arch;
         trackedFormat = resolved.asset.format;
         trackedAsset = resolved.asset.name;
+      } else {
+        targetUrl = release.releaseUrl || RELEASES_LATEST_URL;
       }
     }
+  }
+
+  if (!targetUrl.startsWith("https://")) {
+    targetUrl = RELEASES_LATEST_URL;
   }
 
   const country = request.headers.get("x-vercel-ip-country") || "unknown";

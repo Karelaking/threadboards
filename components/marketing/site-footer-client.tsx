@@ -2,17 +2,20 @@
 
 import * as React from "react";
 import { PikaIcon } from "@pikaicons/react";
-import { ArrowUpIcon, GithubIcon } from "@pikaicons/core-free";
+import { ArrowUpIcon, DownloadBarDownIcon } from "@pikaicons/core-free";
 
+import { useAutoDownload } from "@/components/marketing/download-button";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 /**
  * Interactive liquid-droplet morph capsule matching the top navigation bar:
- * hovering GitHub Open Source triggers metaball coalescence and swaps smoothly with ThemeToggle.
+ * hovering Download App triggers metaball coalescence and swaps smoothly with ThemeToggle.
  */
 export function FooterLiquidActionPair() {
+  const { resolved } = useAutoDownload();
+  const downloadExternal = !resolved.isDirectAsset;
   const gooFilterId = `footer-goo-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [swapped, setSwapped] = React.useState(false);
   const [isCoalescing, setIsCoalescing] = React.useState(false);
@@ -78,7 +81,7 @@ export function FooterLiquidActionPair() {
           <div className="modus-nav-drop-github h-9 w-[158px] shrink-0 rounded-full bg-brand-purple" />
         </div>
 
-        {/* Layer B: Crisp foreground ThemeToggle + GitHub controls */}
+        {/* Layer B: Crisp foreground ThemeToggle + Download controls */}
         <div className="modus-nav-fg-theme relative z-10 flex size-9 shrink-0 items-center justify-center [&_button]:size-9 [&_button]:hover:bg-transparent">
           <ThemeToggle />
         </div>
@@ -88,20 +91,18 @@ export function FooterLiquidActionPair() {
           className="modus-nav-fg-github relative z-10 w-[158px] shrink-0"
         >
           <a
-            href="https://github.com/Karelaking"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="GitHub Open Source by Karelaking (opens in a new tab)"
+            href={resolved.href}
+            aria-label={resolved.label}
+            {...(downloadExternal ? { target: "_blank", rel: "noopener noreferrer" } : undefined)}
             className="inline-flex h-9 w-[158px] items-center justify-center gap-1.5 rounded-full bg-transparent px-3.5 text-xs font-medium whitespace-nowrap text-brand-purple-foreground outline-none transition-opacity hover:text-brand-purple-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             <PikaIcon
-              icon={GithubIcon}
+              icon={DownloadBarDownIcon}
               data-icon="inline-start"
               className="size-3.5 shrink-0"
               aria-hidden="true"
             />
-            <span>GitHub Open Source</span>
-            <span className="sr-only"> by Karelaking (opens in a new tab)</span>
+            <span>Download App</span>
           </a>
         </div>
       </div>

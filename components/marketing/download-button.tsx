@@ -173,10 +173,7 @@ export function AllDownloadsMenuContent({
   onRetry?: () => void;
   align?: "start" | "center" | "end";
 }) {
-  const groups = React.useMemo(
-    () => (release ? groupAssetsByOs(release.assets) : []),
-    [release],
-  );
+  const groups = React.useMemo(() => (release ? groupAssetsByOs(release.assets) : []), [release]);
 
   return (
     <PopoverContent
@@ -186,9 +183,7 @@ export function AllDownloadsMenuContent({
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2.5">
-        <p className="text-[13px] font-semibold tracking-tight text-foreground">
-          Choose installer
-        </p>
+        <p className="text-[13px] font-semibold tracking-tight text-foreground">Choose installer</p>
         {release?.version ? (
           <span className="rounded-md bg-surface px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
             v{release.version}
@@ -321,53 +316,46 @@ export function HeroDownloadSplitButton() {
   const externalFallback = !resolved.isDirectAsset;
 
   return (
-    <div className="relative z-10 flex flex-col items-start gap-1.5 sm:items-center">
-      <div className="inline-flex h-11 items-stretch overflow-hidden rounded-full bg-brand-purple text-brand-purple-foreground shadow-sm">
-        <a
-          href={resolved.href}
-          {...(externalFallback ? { target: "_blank", rel: "noopener noreferrer" } : undefined)}
-          className={cn(
-            buttonVariants(),
-            "h-11 gap-2 rounded-none bg-transparent pl-5 pr-3.5 text-sm font-medium text-brand-purple-foreground shadow-none hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-inset sm:text-base dark:hover:bg-white/10",
-          )}
-        >
-          <PikaIcon icon={osIcon} className="size-4 shrink-0" aria-hidden="true" />
-          <span className="whitespace-nowrap">{resolved.label}</span>
-        </a>
+    <div className="relative z-10 inline-flex h-11 items-stretch overflow-hidden rounded-full bg-brand-purple text-brand-purple-foreground shadow-sm">
+      <a
+        href={resolved.href}
+        {...(externalFallback ? { target: "_blank", rel: "noopener noreferrer" } : undefined)}
+        className={cn(
+          buttonVariants(),
+          "h-11 gap-2 rounded-none bg-transparent pl-5 pr-3.5 text-sm font-medium text-brand-purple-foreground shadow-none hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-inset sm:text-base dark:hover:bg-white/10",
+        )}
+      >
+        <PikaIcon icon={osIcon} className="size-4 shrink-0" aria-hidden="true" />
+        <span className="whitespace-nowrap">{resolved.label}</span>
+      </a>
 
-        <span className="my-2 w-px bg-brand-purple-foreground/20" aria-hidden="true" />
+      <span className="my-2 w-px bg-brand-purple-foreground/20" aria-hidden="true" />
 
-        <Popover>
-          <PopoverTrigger
-            render={
-              <button
-                type="button"
-                aria-label="Choose another platform or installer format"
-                className="group/trigger inline-flex w-10 shrink-0 cursor-pointer items-center justify-center text-brand-purple-foreground transition-colors hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:outline-none focus-visible:ring-inset pointer-coarse:w-11 motion-reduce:transition-none dark:hover:bg-white/10"
-              />
-            }
-          >
-            <PikaIcon
-              icon={ChevronDownIcon}
-              className="size-4 transition-transform duration-150 group-data-popup-open/trigger:rotate-180 motion-reduce:transition-none"
-              aria-hidden="true"
+      <Popover>
+        <PopoverTrigger
+          render={
+            <button
+              type="button"
+              aria-label="Choose another platform or installer format"
+              className="group/trigger inline-flex w-10 shrink-0 cursor-pointer items-center justify-center text-brand-purple-foreground transition-colors hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:outline-none focus-visible:ring-inset pointer-coarse:w-11 motion-reduce:transition-none dark:hover:bg-white/10"
             />
-          </PopoverTrigger>
-          <AllDownloadsMenuContent
-            release={release}
-            recommendedAssetName={resolved.asset?.name}
-            loading={!ready}
-            retrying={retrying}
-            onRetry={retry}
-            align="center"
+          }
+        >
+          <PikaIcon
+            icon={ChevronDownIcon}
+            className="size-4 transition-transform duration-150 group-data-popup-open/trigger:rotate-180 motion-reduce:transition-none"
+            aria-hidden="true"
           />
-        </Popover>
-      </div>
-
-      <p className="text-[11px] font-medium text-muted-foreground tabular-nums">
-        {resolved.sublabel}
-        {resolved.isDirectAsset && !resolved.exactArchMatch ? " · compatible build" : ""}
-      </p>
+        </PopoverTrigger>
+        <AllDownloadsMenuContent
+          release={release}
+          recommendedAssetName={resolved.asset?.name}
+          loading={!ready}
+          retrying={retrying}
+          onRetry={retry}
+          align="center"
+        />
+      </Popover>
     </div>
   );
 }

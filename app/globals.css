@@ -1389,7 +1389,7 @@ select[data-slot="native-select"]::-ms-expand {
 
 @media (width >= 40rem) {
   .modus-nav-pair[data-compact="false"] {
-    --swap-theme-x: 122px;
+    --swap-theme-x: 142px;
   }
 }
 

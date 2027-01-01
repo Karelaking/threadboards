@@ -8,7 +8,6 @@ import {
   BurgerMenuThreeIcon,
   DownloadBarDownIcon,
   File02Icon,
-  GithubIcon,
   GridDashboard02Icon,
   PaintBrushIcon,
   QuestionMarkCircleIcon,
@@ -84,11 +83,21 @@ function NavLabel({ compact, icon, label }: { compact: boolean; icon: NavIcon; l
 }
 
 /**
- * Coalescing liquid water-droplet swap between ThemeToggle and GitHub inside Pill 3.
+ * Coalescing liquid water-droplet swap between ThemeToggle and Download inside Pill 3.
  * Driven by CSS transitions + inline SVG metaball filter for zero JS animation-frame overhead,
  * while respecting `prefers-reduced-motion: reduce`.
  */
-function LiquidActionPair({ compact }: { compact: boolean }) {
+function LiquidActionPair({
+  compact,
+  downloadHref,
+  downloadLabel,
+  downloadExternal,
+}: {
+  compact: boolean;
+  downloadHref: string;
+  downloadLabel: string;
+  downloadExternal: boolean;
+}) {
   const gooFilterId = `nav-liquid-goo-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [swapped, setSwapped] = React.useState(false);
   const [isCoalescing, setIsCoalescing] = React.useState(false);
@@ -129,7 +138,7 @@ function LiquidActionPair({ compact }: { compact: boolean }) {
       data-coalescing={isCoalescing ? "true" : "false"}
       onMouseLeave={() => triggerSwap(false)}
       className={`modus-nav-pair relative flex h-13.5 shrink-0 items-center gap-1.5 transition-[width] ${NAV_MOTION} ${
-        compact ? "w-28.5" : "w-44 max-sm:w-28.5"
+        compact ? "w-28.5" : "w-49 max-sm:w-28.5"
       }`}
     >
       {/* Inline SVG metaball filter for liquid droplet coalescence */}
@@ -155,12 +164,12 @@ function LiquidActionPair({ compact }: { compact: boolean }) {
         <div className="modus-nav-drop-theme size-13.5 shrink-0 rounded-full bg-secondary" />
         <div
           className={`modus-nav-drop-github h-13.5 shrink-0 rounded-full bg-primary ${
-            compact ? "w-13.5" : "w-29 max-sm:w-13.5"
+            compact ? "w-13.5" : "w-34 max-sm:w-13.5"
           }`}
         />
       </div>
 
-      {/* Layer B: Crisp foreground ThemeToggle + GitHub controls */}
+      {/* Layer B: Crisp foreground ThemeToggle + Download controls */}
       <div className="modus-nav-fg-theme relative z-10 flex size-13.5 shrink-0 items-center justify-center [&_button]:size-13.5 [&_button]:hover:bg-transparent">
         <ThemeToggle iconClassName="size-6" />
       </div>
@@ -168,25 +177,24 @@ function LiquidActionPair({ compact }: { compact: boolean }) {
       <div
         onMouseEnter={() => triggerSwap(true)}
         className={`modus-nav-fg-github relative z-10 h-13.5 shrink-0 ${
-          compact ? "w-13.5" : "w-29 max-sm:w-13.5"
+          compact ? "w-13.5" : "w-34 max-sm:w-13.5"
         }`}
       >
         <a
-          href="https://github.com/Karelaking/modus"
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="GitHub repository (opens in a new tab)"
+          href={downloadHref}
+          aria-label={downloadLabel}
+          {...(downloadExternal ? { target: "_blank", rel: "noopener noreferrer" } : undefined)}
           className={`relative z-10 inline-flex w-full items-center justify-center rounded-full bg-transparent text-sm font-medium whitespace-nowrap text-primary-foreground outline-none transition-[padding,gap,height,opacity] hover:text-primary-foreground hover:opacity-90 focus-visible:ring-3 focus-visible:ring-ring/70 ${NAV_MOTION} ${
             compact ? "h-13.5 gap-0 px-0" : "h-13.5 gap-2 px-4 max-sm:gap-0 max-sm:px-0"
           }`}
         >
-          <PikaIcon icon={GithubIcon} className="size-6 shrink-0" aria-hidden="true" />
+          <PikaIcon icon={DownloadBarDownIcon} className="size-6 shrink-0" aria-hidden="true" />
           <span
             className={`min-w-0 overflow-hidden whitespace-nowrap transition-[max-width,opacity] [text-box:trim-both_cap_alphabetic] ${NAV_MOTION} ${
-              compact ? "max-w-0 opacity-0" : "max-w-13 opacity-100 max-sm:max-w-0 max-sm:opacity-0"
+              compact ? "max-w-0 opacity-0" : "max-w-20 opacity-100 max-sm:max-w-0 max-sm:opacity-0"
             }`}
           >
-            GitHub
+            Download
           </span>
         </a>
       </div>
@@ -398,12 +406,17 @@ export function FloatingNavbar() {
           data-liquid-glass-surface
           className="macos-glass pointer-events-auto relative z-20 flex shrink-0 items-center gap-1.5 rounded-full p-0.5"
         >
-          <LiquidActionPair compact={compact} />
+          <LiquidActionPair
+            compact={compact}
+            downloadHref={resolved.href}
+            downloadLabel={resolved.label}
+            downloadExternal={downloadExternal}
+          />
 
           {/* Mobile/tablet section menu: the center pill only fits at lg (1024px) and up,
               where its expanded labels would otherwise clip — so below that, navigation
               lives here. On mobile (<md) the logo is icon-only, which also keeps the
-              expanded bar narrow enough to fit small phones with the GitHub label visible. */}
+              expanded bar narrow enough to fit small phones with the Download action visible. */}
           <div className="lg:hidden">
             <Popover>
               <PopoverTrigger
