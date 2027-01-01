@@ -1,230 +1,40 @@
-export interface FxDate extends Date {
-  __fxHasTime?: boolean;
-  __fxEnd?: FxDate | null;
-}
+import type {
+  FxAst,
+  FxContext,
+  FxDate,
+  FxHelpItem,
+  FxToken,
+  FxValue,
+} from "@/lib/db/formula-types";
+import { FX_FUNCTION_HELP } from "@/lib/db/formula-types";
+import {
+  formatDateLocalPart,
+  fxDateFromValue,
+  isOkDate,
+  makeFxDate,
+  pad2,
+  parseLooseDate,
+  parseLooseDateRangeString,
+  splitDateRangeValue,
+} from "@/lib/db/formula-date.utils";
 
-export type FxValue = string | number | boolean | FxDate | Date | FxValue[] | null;
-
-type FxToken =
-  | { t: "num"; v: number; at: number; end: number }
-  | { t: "str"; v: string; at: number; end: number }
-  | { t: "id"; v: string; at: number; end: number }
-  | { t: "op"; v: string; at: number; end: number };
-
-export type FxAst =
-  | { k: "lit"; v: string | number | boolean }
-  | { k: "name"; n: string }
-  | { k: "call"; n: string; args: FxAst[] }
-  | { k: "bin"; op: string; a: FxAst; b: FxAst }
-  | { k: "neg"; a: FxAst }
-  | { k: "not"; a: FxAst }
-  | { k: "if"; c: FxAst; a: FxAst; b: FxAst };
-
-export type FxContext = {
-  getPropValue: (propNameOrId: string) => FxValue;
-  hasProp?: (propNameOrId: string) => boolean;
-  rowId?: string;
+export {
+  FX_FUNCTION_HELP,
+  fxDateFromValue,
+  isOkDate,
+  makeFxDate,
+  parseLooseDate,
+  parseLooseDateRangeString,
+  splitDateRangeValue,
+  type FxAst,
+  type FxContext,
+  type FxDate,
+  type FxHelpItem,
+  type FxValue,
 };
-
-export interface FxHelpItem {
-  signature: string;
-  insert: string;
-  description: string;
-}
-
-export const FX_FUNCTION_HELP: FxHelpItem[] = [
-  { signature: 'prop("Name")', insert: 'prop("', description: "Property value" },
-  { signature: "if(cond, then, else)", insert: "if(", description: "Conditional branch" },
-  { signature: "ifs(c1, v1, c2, v2, ...)", insert: "ifs(", description: "Multiple conditions" },
-  { signature: "and(a, b, ...)", insert: "and(", description: "All truthy" },
-  { signature: "or(a, b, ...)", insert: "or(", description: "Any truthy" },
-  { signature: "not(a)", insert: "not(", description: "Logical negation" },
-  { signature: "empty(value)", insert: "empty(", description: "Whether value is empty" },
-  { signature: "concat(a, b, ...)", insert: "concat(", description: "Join text or lists" },
-  { signature: 'join(list, ", ")', insert: "join(", description: "Join list with separator" },
-  { signature: "format(value)", insert: "format(", description: "Convert to text" },
-  { signature: "length(value)", insert: "length(", description: "Character or list count" },
-  { signature: "contains(text, sub)", insert: "contains(", description: "Substring or item check" },
-  { signature: "test(text, regex)", insert: "test(", description: "Regex match check" },
-  { signature: "replace(text, pat, rep)", insert: "replace(", description: "Replace first match" },
-  {
-    signature: "replaceAll(text, pat, rep)",
-    insert: "replaceAll(",
-    description: "Replace all matches",
-  },
-  { signature: "lower(text)", insert: "lower(", description: "Lowercase" },
-  { signature: "upper(text)", insert: "upper(", description: "Uppercase" },
-  { signature: "trim(text)", insert: "trim(", description: "Strip outer whitespace" },
-  {
-    signature: "slice(text, start, end)",
-    insert: "slice(",
-    description: "Substring or list slice",
-  },
-  { signature: "first(list)", insert: "first(", description: "First list item" },
-  { signature: "last(list)", insert: "last(", description: "Last list item" },
-  { signature: "unique(list)", insert: "unique(", description: "Deduplicate list" },
-  { signature: "toNumber(value)", insert: "toNumber(", description: "Convert to number" },
-  { signature: "round(num, digits)", insert: "round(", description: "Round number" },
-  { signature: "floor(num)", insert: "floor(", description: "Round down" },
-  { signature: "ceil(num)", insert: "ceil(", description: "Round up" },
-  { signature: "abs(num)", insert: "abs(", description: "Absolute value" },
-  { signature: "min(a, b, ...)", insert: "min(", description: "Minimum number" },
-  { signature: "max(a, b, ...)", insert: "max(", description: "Maximum number" },
-  { signature: "sum(a, b, ...)", insert: "sum(", description: "Sum numbers" },
-  { signature: "mean(a, b, ...)", insert: "mean(", description: "Average" },
-  { signature: "median(a, b, ...)", insert: "median(", description: "Median" },
-  { signature: "now()", insert: "now()", description: "Current date & time" },
-  { signature: "today()", insert: "today()", description: "Today's date" },
-  { signature: 'dateAdd(date, n, "days")', insert: "dateAdd(", description: "Add time unit" },
-  {
-    signature: 'dateSubtract(date, n, "days")',
-    insert: "dateSubtract(",
-    description: "Subtract time unit",
-  },
-  {
-    signature: 'dateBetween(d1, d2, "days")',
-    insert: "dateBetween(",
-    description: "Difference d1 - d2",
-  },
-  {
-    signature: 'formatDate(date, "YYYY-MM-DD")',
-    insert: "formatDate(",
-    description: "Format date string",
-  },
-  { signature: "dateStart(date)", insert: "dateStart(", description: "Start of range" },
-  { signature: "dateEnd(date)", insert: "dateEnd(", description: "End of range" },
-  { signature: "dateRange(start, end)", insert: "dateRange(", description: "Create date range" },
-  {
-    signature: "year(date)",
-    insert: "year(",
-    description: "year / month / date / day / hour / minute",
-  },
-  { signature: "id()", insert: "id()", description: "Row ID" },
-];
 
 const astCache = new Map<string, { ast: FxAst | null; error: string | null }>();
 const MAX_AST_CACHE = 400;
-
-const DATE_PART_RE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/;
-const pad2 = (n: number | string) => String(n).padStart(2, "0");
-
-export function makeFxDate(d: Date, hasTime = false, end: FxDate | null = null): FxDate {
-  const out = new Date(d.getTime()) as FxDate;
-  out.__fxHasTime = !!hasTime;
-  out.__fxEnd = end;
-  return out;
-}
-
-export function isOkDate(d: unknown): d is Date {
-  return d instanceof Date && !Number.isNaN(d.getTime());
-}
-
-function formatDateLocalPart(d: Date, withTime = false): string {
-  const base = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-  return withTime ? `${base}T${pad2(d.getHours())}:${pad2(d.getMinutes())}` : base;
-}
-
-function normSingleDateIso(raw: string): string {
-  const s = String(raw ?? "").trim();
-  if (!s) return "";
-  if (/Z$|[+-]\d\d:\d\d$/.test(s)) {
-    const parsed = new Date(s);
-    return Number.isNaN(parsed.getTime()) ? "" : formatDateLocalPart(parsed, true);
-  }
-  const match = s.match(DATE_PART_RE);
-  return match ? match[0] : "";
-}
-
-export function splitDateRangeValue(raw: unknown): { start: string; end: string } | null {
-  let str = "";
-  if (Array.isArray(raw)) {
-    str = String(raw[0] ?? "") + (raw[1] ? `/${String(raw[1])}` : "");
-  } else if (raw && typeof raw === "object" && !(raw instanceof Date)) {
-    const obj = raw as Record<string, unknown>;
-    const a = String(obj.start ?? obj.from ?? obj.date ?? "");
-    const b = String(obj.end ?? obj.to ?? "");
-    str = a + (a && b ? `/${b}` : "");
-  } else {
-    str = String(raw ?? "");
-  }
-  const slashIdx = str.indexOf("/");
-  const start = normSingleDateIso(slashIdx < 0 ? str : str.slice(0, slashIdx));
-  if (!start) return null;
-  const end = slashIdx < 0 ? "" : normSingleDateIso(str.slice(slashIdx + 1));
-  return end && end < start ? { start: end, end: start } : { start, end };
-}
-
-export function parseLooseDate(raw: string): string {
-  const s = String(raw ?? "").trim();
-  if (!s) return "";
-  let m = s.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:[T ](\d{1,2}):(\d{2}))?/);
-  if (m) {
-    return `${m[1]}-${pad2(m[2])}-${pad2(m[3])}` + (m[4] ? `T${pad2(m[4])}:${m[5]}` : "");
-  }
-  m = s.match(/^(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일(?:\s+(\d{1,2}):(\d{2}))?/);
-  if (m) {
-    return `${m[1]}-${pad2(m[2])}-${pad2(m[3])}` + (m[4] ? `T${pad2(m[4])}:${m[5]}` : "");
-  }
-  if (/[a-z]/i.test(s) && /\d{4}/.test(s)) {
-    const parsed = new Date(s);
-    if (!Number.isNaN(parsed.getTime())) {
-      const hasTime = /\d{1,2}:\d{2}/.test(s);
-      return formatDateLocalPart(parsed, hasTime);
-    }
-  }
-  return "";
-}
-
-export function parseLooseDateRangeString(raw: string): string {
-  const s = String(raw ?? "").trim();
-  if (!s) return "";
-  const m = s.match(/^(.+?)\s*(?:→|->|~|–|—|\/(?=\d{4}-\d{2}-\d{2}))\s*(.+)$/);
-  if (m) {
-    const a = parseLooseDate(m[1]);
-    let b = parseLooseDate(m[2]);
-    if (a && !b) {
-      const hm = m[2].match(/^(\d{1,2}):(\d{2})$/);
-      const md = m[2].match(/^(\d{1,2})[./-](\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?$/);
-      if (hm) b = `${a.slice(0, 10)}T${pad2(hm[1])}:${hm[2]}`;
-      else if (md)
-        b =
-          `${a.slice(0, 4)}-${pad2(md[1])}-${pad2(md[2])}` +
-          (md[3] ? `T${pad2(md[3])}:${md[4]}` : "");
-    }
-    if (a && b) {
-      const range = splitDateRangeValue(`${a}/${b}`);
-      return range ? range.start + (range.end ? `/${range.end}` : "") : "";
-    }
-  }
-  const single = parseLooseDate(s);
-  const range = splitDateRangeValue(single);
-  return range ? range.start + (range.end ? `/${range.end}` : "") : "";
-}
-
-function parseLocalFxDatePart(isoPart: string): FxDate | null {
-  const m = isoPart.match(DATE_PART_RE);
-  if (!m) return null;
-  const d = new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0));
-  return makeFxDate(d, !!m[4]);
-}
-
-export function fxDateFromValue(raw: unknown): FxDate | null {
-  if (raw instanceof Date) {
-    if (!isOkDate(raw)) return null;
-    const fx = raw as FxDate;
-    return makeFxDate(
-      raw,
-      fx.__fxHasTime ?? (raw.getHours() !== 0 || raw.getMinutes() !== 0),
-      fx.__fxEnd ?? null,
-    );
-  }
-  const r = splitDateRangeValue(raw);
-  if (!r) return null;
-  const start = parseLocalFxDatePart(r.start);
-  if (!start) return null;
-  start.__fxEnd = r.end ? parseLocalFxDatePart(r.end) : null;
-  return start;
-}
 
 function tokenize(src: string): FxToken[] {
   const out: FxToken[] = [];
