@@ -5,19 +5,11 @@ import { PikaIcon } from "@pikaicons/react";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
-  CalendarIcon,
   ChevronDownIcon,
-  ClipboardCheckIcon,
-  ClockIcon,
-  DatabaseIcon,
   DeleteDustbin01Icon,
   DownloadBarDownIcon,
-  File02Icon,
   FilterFunnelIcon,
   FilterHorizontalIcon,
-  GraphBarLineIcon,
-  GridDashboard02Icon,
-  LayoutGridStackLeftIcon,
   LockCloseIcon,
   MultipleCrossCancelIcon,
   PlusIcon,
@@ -40,23 +32,32 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
-  DbChartView,
-  DbFeedView,
-  DbFormView,
-  DbTimelineView,
-} from "@/components/database/db-advanced-views";
-import { DbBoardView } from "@/components/database/db-board-view";
-import { createNewOptionObject, nextOptionColorForProp } from "@/components/database/db-cell-renderer";
-import { DbCalendarView, DbGalleryView, DbListView } from "@/components/database/db-extra-views";
+  createNewOptionObject,
+  nextOptionColorForProp,
+} from "@/components/database/db-cell-renderer";
 import { DbPropertiesSidebar } from "@/components/database/db-property-editor";
 import { DbRowPeek } from "@/components/database/db-row-peek";
 import { DbTableView } from "@/components/database/db-table-view";
+import { DbFilterTreeBuilder } from "@/components/database/panels/db-filter-tree-builder";
+import { DbViewSettingsContent } from "@/components/database/panels/db-view-settings-content";
+
 import {
   DbAutomationsDialog,
+  DbBoardView,
+  DbCalendarView,
+  DbChartView,
   DbCsvMergeDialog,
-  DbFilterTreeBuilder,
-  DbViewSettingsContent,
-} from "@/components/database/db-workspace-panels";
+  DbFeedView,
+  DbFormView,
+  DbGalleryView,
+  DbListView,
+  DbTimelineView,
+  getDbViewIcon,
+  summarizeFilterNode,
+} from "@/components/database/workspace/db-view-registry";
+
+export { getDbViewIcon };
+
 import {
   addDatabaseProperty,
   applyAutomationsToRow,
@@ -66,7 +67,6 @@ import {
   DB_VIEW_LABELS,
   type DbAutomation,
   type DbExternalDbMap,
-  type DbFilterNode,
   type DbOptionColor,
   type DbProperty,
   type DbPropType,
@@ -83,7 +83,6 @@ import {
   getTemplateRows,
   getViewFilterNodes,
   isDatabaseFilePath,
-  isFilterGroupNode,
   isOptionProp,
   makeDatabaseView,
   makeDbUid,
@@ -122,38 +121,6 @@ export interface DatabaseWorkspaceProps {
   onCreateStandaloneNote?: (title: string, body: string, folder: string) => Promise<string | null>;
   onUpdateExternalFile?: (relPath: string, nextMarkdown: string) => Promise<void> | void;
   onRemoveInlineBlock?: () => void;
-}
-
-export function getDbViewIcon(type: DbViewType) {
-  switch (type) {
-    case "board":
-      return GridDashboard02Icon;
-    case "timeline":
-      return ClockIcon;
-    case "chart":
-      return GraphBarLineIcon;
-    case "calendar":
-      return CalendarIcon;
-    case "gallery":
-      return LayoutGridStackLeftIcon;
-    case "form":
-      return ClipboardCheckIcon;
-    case "feed":
-    case "list":
-      return File02Icon;
-    default:
-      return DatabaseIcon;
-  }
-}
-
-function summarizeFilterNode(doc: ModusDatabaseDoc, node: DbFilterNode): string {
-  if (isFilterGroupNode(node)) {
-    const inner = node.items.map((n) => summarizeFilterNode(doc, n)).filter(Boolean);
-    return inner.length ? `(${inner.join(` ${node.group.toUpperCase()} `)})` : "";
-  }
-  const p = doc.props.find((x) => x.id === node.prop);
-  if (!p) return "";
-  return `${p.name} ${node.op}${node.value ? ` ${node.value}` : ""}`;
 }
 
 export function DatabaseWorkspace({
@@ -2014,26 +1981,30 @@ export function DatabaseWorkspace({
       />
 
       {/* Automations Modal */}
-      <DbAutomationsDialog
-        open={automationsOpen}
-        onOpenChange={setAutomationsOpen}
-        doc={doc}
-        onUpdateAutomations={(automations: DbAutomation[]) =>
-          onChangeDoc((prev) => ({ ...prev, automations }))
-        }
-      />
+      {automationsOpen && (
+        <DbAutomationsDialog
+          open={automationsOpen}
+          onOpenChange={setAutomationsOpen}
+          doc={doc}
+          onUpdateAutomations={(automations: DbAutomation[]) =>
+            onChangeDoc((prev) => ({ ...prev, automations }))
+          }
+        />
+      )}
 
       {/* CSV Merge / Upsert Dialog */}
-      <DbCsvMergeDialog
-        open={csvMergeState.open}
-        csvText={csvMergeState.text}
-        doc={doc}
-        onOpenChange={(open) => setCsvMergeState((prev) => ({ ...prev, open }))}
-        onApply={(nextDoc, summary) => {
-          onChangeDoc(() => nextDoc);
-          setNotice({ kind: "success", text: summary });
-        }}
-      />
+      {csvMergeState.open && (
+        <DbCsvMergeDialog
+          open={csvMergeState.open}
+          csvText={csvMergeState.text}
+          doc={doc}
+          onOpenChange={(open) => setCsvMergeState((prev) => ({ ...prev, open }))}
+          onApply={(nextDoc, summary) => {
+            onChangeDoc(() => nextDoc);
+            setNotice({ kind: "success", text: summary });
+          }}
+        />
+      )}
     </div>
   );
 }
