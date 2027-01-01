@@ -1,11 +1,89 @@
 {
-  "generatedAt": "2026-12-31T19:35:52.128Z",
-  "currentVersion": "1.2.0",
+  "generatedAt": "2027-01-01T16:41:50.827Z",
+  "currentVersion": "1.2.1",
   "releases": [
+    {
+      "version": "1.2.1",
+      "tag": "v1.2.1",
+      "date": "2027-01-01",
+      "groups": [
+        {
+          "name": "Bug Fixes",
+          "items": [
+            {
+              "scope": "web",
+              "message": "Remove duplicate Download link from center navbar pill"
+            },
+            {
+              "scope": "web",
+              "message": "Fix /api/download redirect loop, remove hero sublabel, and replace GitHub links with Download"
+            },
+            {
+              "scope": "android",
+              "message": "Prevent rustls-platform-verifier abort crash on launch and keep SAF bridge in R8"
+            },
+            {
+              "scope": "android,mobile,ui",
+              "message": "Polish mobile settings/history and enable Android release checks"
+            }
+          ]
+        },
+        {
+          "name": "Performance",
+          "items": [
+            {
+              "scope": "tauri",
+              "message": "Optimize cross-platform Tauri v2 config, deps, and formatting"
+            }
+          ]
+        },
+        {
+          "name": "Refactoring",
+          "items": [
+            {
+              "scope": "marketing,api",
+              "message": "Phase 6 - split marketing visuals, footer, navbar, shaders, showcase data, and link-preview helpers"
+            },
+            {
+              "scope": "lib",
+              "message": "Phase 5B - extract pure types, constants, and date helpers from core domain modules"
+            },
+            {
+              "scope": "workspace,history",
+              "message": "Phase 5A - split history, settings, sync, onboarding, palette, and library views"
+            },
+            {
+              "scope": "canvas,blocks",
+              "message": "Phase 4 - extract canvas glyphs, specs, style utils, graph config, chart canvas, and calendar drafts"
+            },
+            {
+              "scope": "database",
+              "message": "Phase 3B - extract cell primitives, form rules, row actions, property picker, and view registry"
+            },
+            {
+              "scope": "database",
+              "message": "Phase 3A - split views and panels and lazy-load Recharts/dialogs"
+            },
+            {
+              "scope": "editor",
+              "message": "Phase 2 - modularize comments, customization, BlockEditor, and BlockNoteSurface"
+            },
+            {
+              "scope": "workspace",
+              "message": "Phase 1B - split WorkspaceSidebar and extract navigation, file ops, and content outlet"
+            },
+            {
+              "scope": "workspace",
+              "message": "Phase 0 + 1A - extract hooks, sidebar, shell, and dialogs from VaultWorkspace"
+            }
+          ]
+        }
+      ]
+    },
     {
       "version": "1.2.0",
       "tag": "v1.2.0",
-      "date": "2026-12-31",
+      "date": "2027-01-01",
       "groups": [
         {
           "name": "Features",
