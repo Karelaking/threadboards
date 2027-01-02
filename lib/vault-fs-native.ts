@@ -35,6 +35,12 @@ export interface NativeVaultChangeBatch {
   removed: string[];
 }
 
+export interface NativeStatResult {
+  kind: "file" | "directory";
+  size: number;
+  mtime_ms: number;
+}
+
 export function isVaultFsNativeAvailable(): boolean {
   return isTauriRuntime();
 }
@@ -105,6 +111,13 @@ export async function vaultDeleteEntryNative(
 
 export async function vaultListFoldersNative(root: string): Promise<string[]> {
   return invoke<string[]>("vault_list_folders_native", { root });
+}
+
+export async function vaultStatNative(
+  root: string,
+  relPath = "",
+): Promise<NativeStatResult | null> {
+  return invoke<NativeStatResult | null>("vault_stat_native", { root, relPath });
 }
 
 export async function vaultWatchStart(

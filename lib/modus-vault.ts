@@ -31,7 +31,7 @@ import {
   vaultIndexSync,
   vaultIndexUpdateFile,
 } from "@/lib/vault-index-native";
-import { isMobileTauri } from "@/lib/platform";
+import { isMobileTauri, isTauriRuntime } from "@/lib/platform";
 import {
   createNativeAppVault,
   createNativeDirHandle,
@@ -49,6 +49,7 @@ import {
   vaultReadFileNative,
   vaultWatchStart,
   vaultWatchStop,
+  vaultStatNative,
   vaultWriteFileNative,
 } from "@/lib/vault-fs-native";
 import {
@@ -208,6 +209,10 @@ export function readGlobalConfig(): ModusGlobalConfig {
         typeof parsed.autoCheckUpdates === "boolean"
           ? parsed.autoCheckUpdates
           : DEFAULT_GLOBAL_CONFIG.autoCheckUpdates,
+      uiLanguage:
+        parsed.uiLanguage === "en" || parsed.uiLanguage === "system"
+          ? (parsed.uiLanguage as ModusGlobalConfig["uiLanguage"])
+          : DEFAULT_GLOBAL_CONFIG.uiLanguage,
       updatedAt:
         typeof parsed.updatedAt === "string" ? parsed.updatedAt : DEFAULT_GLOBAL_CONFIG.updatedAt,
     };
@@ -244,6 +249,10 @@ export function updateGlobalConfig(patch: Partial<ModusGlobalConfig>): ModusGlob
       typeof patch.autoCheckUpdates === "boolean"
         ? patch.autoCheckUpdates
         : current.autoCheckUpdates,
+    uiLanguage:
+      patch.uiLanguage === "en" || patch.uiLanguage === "system"
+        ? patch.uiLanguage
+        : current.uiLanguage,
     updatedAt: new Date().toISOString(),
   };
   if (typeof window !== "undefined") {
@@ -2605,22 +2614,46 @@ export async function grantSavedVaultPermission(): Promise<VaultConnectionState>
 export async function listSavedVaults(): Promise<SavedVaultSummary[]> {
   try {
     const records = await idbGetAll<PersistedVaultRecord>(STORE_VAULTS);
-    const items = await Promise.all(
-      records.map(async (entry): Promise<SavedVaultSummary> => {
-        const perm: PermissionState = entry.nativeRoot
-          ? "granted"
-          : ((await entry.dirHandle
+    const items = (
+      await Promise.all(
+        records.map(async (entry): Promise<SavedVaultSummary | null> => {
+          if (entry.nativeRoot) {
+            // Native vaults: verify the root still exists on the OS/device.
+            if (!isSafTreeUri(entry.nativeRoot) && isTauriRuntime()) {
+              try {
+                const stat = await vaultStatNative(entry.nativeRoot, "");
+                if (!stat || stat.kind !== "directory") {
+                  await idbDelete(STORE_VAULTS, entry.id).catch(() => undefined);
+                  await idbDelete(STORE_VAULT_CACHE, entry.id).catch(() => undefined);
+                  return null;
+                }
+              } catch {
+                // If stat fails (e.g. command unavailable), keep the entry.
+              }
+            }
+            return {
+              id: entry.id,
+              vaultName: entry.vaultName,
+              vaultPath: entry.vaultPath,
+              lastOpenedAt: entry.lastOpenedAt,
+              permission: "granted",
+            };
+          }
+
+          const perm: PermissionState =
+            (await entry.dirHandle
               ?.queryPermission?.({ mode: "readwrite" })
-              .catch((): PermissionState => "prompt")) ?? "prompt");
-        return {
-          id: entry.id,
-          vaultName: entry.vaultName,
-          vaultPath: entry.vaultPath,
-          lastOpenedAt: entry.lastOpenedAt,
-          permission: perm,
-        };
-      }),
-    );
+              .catch((): PermissionState => "prompt")) ?? "prompt";
+          return {
+            id: entry.id,
+            vaultName: entry.vaultName,
+            vaultPath: entry.vaultPath,
+            lastOpenedAt: entry.lastOpenedAt,
+            permission: perm,
+          };
+        }),
+      )
+    ).filter((entry): entry is SavedVaultSummary => entry !== null);
     return items.toSorted(
       (a, b) => new Date(b.lastOpenedAt).getTime() - new Date(a.lastOpenedAt).getTime(),
     );

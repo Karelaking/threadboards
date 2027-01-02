@@ -85,6 +85,8 @@ export const MAX_CANVAS_FILE_BYTES = 25 * 1024 * 1024;
 export const MAP_PERSIST_DEBOUNCE_MS = 1200;
 export const ALLOWED_MANAGED_FILES = new Set([CONFIG_FILE_NAME, MAP_FILE_NAME]);
 
+export type UiLanguage = "system" | "en";
+
 export interface ModusGlobalConfig {
   schemaVersion: 1;
   onboardingCompleted: boolean;
@@ -93,6 +95,7 @@ export interface ModusGlobalConfig {
   confirmBeforeDelete: boolean;
   rememberVaultCacheInBrowser: boolean;
   autoCheckUpdates: boolean;
+  uiLanguage: UiLanguage;
   updatedAt: string;
 }
 
@@ -104,5 +107,6 @@ export const DEFAULT_GLOBAL_CONFIG: ModusGlobalConfig = {
   confirmBeforeDelete: true,
   rememberVaultCacheInBrowser: true,
   autoCheckUpdates: true,
+  uiLanguage: "system",
   updatedAt: new Date(0).toISOString(),
 };
