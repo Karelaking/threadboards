@@ -3,6 +3,22 @@
 All notable changes to Threadboard are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.2.3] - 2027-01-02
+
+### Features
+
+- Add local Tally integration foundation
+
+### CI
+
+- Fix mobile asset upload in release workflow
+
+### Maintenance
+
+- **cargo:** Bump mdns-sd from 0.22.1 to 0.23.1 in /desktop
+- **cargo:** Bump tokio from 1.55.0 to 1.55.1 in /desktop
+- **cargo:** Bump aes-gcm from 0.10.3 to 0.11.1 in /desktop
+
 ## [1.2.2] - 2027-01-02
 
 ### Features
