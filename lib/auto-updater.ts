@@ -1,4 +1,11 @@
 import { isMobileTauri, isTauriRuntime } from "@/lib/platform";
+import {
+  formatUpdaterError as formatUpdaterErrorCore,
+  isNewerSemver,
+  normalizeMobileRelease,
+  type MobileReleasePayload,
+  type MobileReleaseUpdate,
+} from "@/lib/auto-updater-core";
 
 const UPDATE_CHECK_TIMEOUT_MS = 10_000;
 
@@ -29,15 +36,7 @@ export type UpdateStatus =
   | { phase: "ready"; version: string; notes?: string }
   | { phase: "error"; message: string };
 
-export interface MobileReleaseUpdate {
-  tag: string;
-  version: string;
-  notes?: string;
-  publishedAt?: string;
-  htmlUrl: string;
-  apkUrl?: string;
-  apkName?: string;
-}
+export type { MobileReleaseUpdate } from "@/lib/auto-updater-core";
 
 export interface PendingDesktopUpdate {
   version: string;
@@ -56,24 +55,7 @@ export function isMobileUpdateCheckAvailable(): boolean {
   return isMobileTauri();
 }
 
-function parseSemverParts(raw: string): [number, number, number] | null {
-  const m = raw
-    .trim()
-    .replace(/^v/i, "")
-    .match(/^(\d+)\.(\d+)\.(\d+)/);
-  if (!m) return null;
-  return [Number(m[1]), Number(m[2]), Number(m[3])];
-}
-
-export function isNewerSemver(candidate: string, current: string): boolean {
-  const a = parseSemverParts(candidate);
-  const b = parseSemverParts(current);
-  if (!a || !b) return candidate.trim() !== current.trim();
-  for (let i = 0; i < 3; i += 1) {
-    if (a[i] !== b[i]) return a[i] > b[i];
-  }
-  return false;
-}
+export { isNewerSemver };
 
 /**
  * Checks GitHub Releases for a newer Android/mobile release using the WebView's native HTTPS
@@ -99,49 +81,8 @@ export async function checkForMobileRelease(
     if (!resp.ok) {
       throw new Error(`GitHub Releases returned HTTP ${resp.status}. Please try again shortly.`);
     }
-    const json = (await resp.json()) as {
-      tag_name?: unknown;
-      body?: unknown;
-      published_at?: unknown;
-      html_url?: unknown;
-      assets?: Array<{ name?: unknown; browser_download_url?: unknown }>;
-    };
-    const tag = typeof json.tag_name === "string" ? json.tag_name.trim() : "";
-    if (!tag) {
-      throw new Error("No published release tag found.");
-    }
-    const version = tag.replace(/^v/i, "");
-    if (!isNewerSemver(version, currentVersion)) {
-      return null;
-    }
-
-    let apkUrl: string | undefined;
-    let apkName: string | undefined;
-    if (Array.isArray(json.assets)) {
-      for (const asset of json.assets) {
-        const name = typeof asset.name === "string" ? asset.name : "";
-        const url =
-          typeof asset.browser_download_url === "string" ? asset.browser_download_url : "";
-        if (name.toLowerCase().endsWith(".apk") && url.startsWith("https://")) {
-          apkUrl = url;
-          apkName = name;
-          break;
-        }
-      }
-    }
-
-    return {
-      tag,
-      version,
-      notes: typeof json.body === "string" && json.body.trim() ? json.body : undefined,
-      publishedAt: typeof json.published_at === "string" ? json.published_at : undefined,
-      htmlUrl:
-        typeof json.html_url === "string"
-          ? json.html_url
-          : "https://github.com/Karelaking/threadboards/releases/latest",
-      apkUrl,
-      apkName,
-    };
+    const json = (await resp.json()) as MobileReleasePayload;
+    return normalizeMobileRelease(json, currentVersion);
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
       throw new Error("Update check timed out. Check your internet connection and try again.");
@@ -152,15 +93,8 @@ export async function checkForMobileRelease(
   }
 }
 
-function formatUpdaterError(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err ?? "");
-  if (/pubkey|public key|not configured|plugin.*not found|updater/i.test(raw)) {
-    return "Automatic updates aren't configured for this build yet.";
-  }
-  if (/network|fetch|timed out|offline|dns|connection/i.test(raw)) {
-    return "Couldn't reach the update server. Check your connection and try again.";
-  }
-  return raw || "Unable to check for updates right now.";
+export function formatUpdaterError(err: unknown): string {
+  return formatUpdaterErrorCore(err);
 }
 
 /**
@@ -248,5 +182,3 @@ export async function downloadLatestUpdateSilently(
   onStatus?.({ phase: "ready", version: update.version, notes: update.notes });
   return update;
 }
-
-export { formatUpdaterError };

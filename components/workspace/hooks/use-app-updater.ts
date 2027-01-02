@@ -117,6 +117,8 @@ export function useAppUpdater({
               apkName: release.apkName,
             });
             setUpdateBannerDismissed(false);
+          } else if (!cancelled) {
+            setUpdateStatus((prev) => (prev.phase === "available" ? prev : { phase: "idle" }));
           }
           return;
         }
@@ -126,9 +128,24 @@ export function useAppUpdater({
         if (!cancelled && downloaded) {
           pendingUpdateRef.current = downloaded;
           setUpdateBannerDismissed(false);
+        } else if (!cancelled) {
+          // Never leave the UI stuck on "checking" after a silent no-update/error.
+          setUpdateStatus((prev) =>
+            prev.phase === "ready" || prev.phase === "available" || prev.phase === "downloading"
+              ? prev
+              : { phase: "idle" },
+          );
         }
       } catch {
-        // Silent background check: never interrupt users when offline or unsigned in dev.
+        // Silent background check: never interrupt users when offline, unsigned, or
+        // when updater endpoints/artifacts are not configured for this build.
+        if (!cancelled) {
+          setUpdateStatus((prev) =>
+            prev.phase === "ready" || prev.phase === "available" || prev.phase === "downloading"
+              ? prev
+              : { phase: "idle" },
+          );
+        }
       }
     };
     let idleHandle: number | null = null;

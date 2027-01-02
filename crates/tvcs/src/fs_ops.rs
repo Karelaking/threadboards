@@ -41,6 +41,11 @@ pub struct VaultWriteOptions {
     pub expected_mtime_ms: Option<u64>,
     #[serde(default)]
     pub expected_hash: Option<String>,
+    /// When true, a precondition mismatch aborts the write instead of clobbering
+    /// the external edit. The current disk state is returned so the caller can
+    /// reconcile it safely.
+    #[serde(default)]
+    pub abort_on_conflict: bool,
     #[serde(default = "default_true")]
     pub snapshot_before_overwrite: bool,
     #[serde(default = "default_true")]
@@ -54,6 +59,7 @@ impl Default for VaultWriteOptions {
         Self {
             expected_mtime_ms: None,
             expected_hash: None,
+            abort_on_conflict: false,
             snapshot_before_overwrite: true,
             encrypt_history: true,
             label: None,
@@ -72,6 +78,8 @@ pub struct VaultWriteResult {
     pub mtime_ms: u64,
     pub hash: String,
     pub conflict_detected: bool,
+    #[serde(default = "default_true")]
+    pub written: bool,
 }
 
 fn system_time_ms(t: Option<SystemTime>) -> u64 {
@@ -277,20 +285,39 @@ pub fn vault_write_file(
     if abs.is_file() {
         let meta = fs::metadata(&abs)?;
         let cur_mtime = system_time_ms(meta.modified().ok());
-        if let Some(expected_mtime) = options.expected_mtime_ms {
-            if cur_mtime != expected_mtime {
-                conflict_detected = true;
-            }
-        }
-        if let Some(ref expected_hash) = options.expected_hash {
-            if let Ok(existing_bytes) = fs::read(&abs) {
-                if blake3_hex(&existing_bytes) != *expected_hash {
-                    conflict_detected = true;
-                }
-            }
+        let existing_bytes = fs::read(&abs).ok();
+        let cur_hash = existing_bytes
+            .as_ref()
+            .map(|b| blake3_hex(b))
+            .unwrap_or_default();
+        // Content hash is authoritative when available: a metadata-only touch
+        // (mtime changed, identical bytes) must not produce a false conflict.
+        conflict_detected = match options.expected_hash.as_ref() {
+            Some(expected_hash) => cur_hash != *expected_hash,
+            None => options
+                .expected_mtime_ms
+                .is_some_and(|expected_mtime| cur_mtime != expected_mtime),
+        };
+        // Never clobber an external edit when the caller requested abort-on-conflict.
+        // Capture a labeled recovery snapshot of the external disk state first.
+        if conflict_detected && options.abort_on_conflict {
+            safe_capture_before_mutation(
+                root_path,
+                &clean,
+                "External edit",
+                options.encrypt_history,
+            );
+            return Ok(VaultWriteResult {
+                path: clean,
+                size: meta.len(),
+                mtime_ms: cur_mtime,
+                hash: cur_hash,
+                conflict_detected: true,
+                written: false,
+            });
         }
         // Always capture a recovery snapshot before overwriting when a conflict occurs
-        // or when explicitly enabled and content actually differs.
+        // or when explicitly enabled.
         if conflict_detected || options.snapshot_before_overwrite {
             let reason = if conflict_detected {
                 "Before conflict overwrite"
@@ -313,6 +340,7 @@ pub fn vault_write_file(
         mtime_ms,
         hash: next_hash,
         conflict_detected,
+        written: true,
     })
 }
 
@@ -341,6 +369,7 @@ pub fn vault_create_file(
         mtime_ms: system_time_ms(meta.modified().ok()),
         hash,
         conflict_detected: false,
+        written: true,
     })
 }
 
@@ -540,6 +569,102 @@ mod tests {
         .expect("open store");
         let hist = store.history(20).expect("history");
         assert!(!hist.is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn abort_on_conflict_preserves_external_edit_and_snapshots_it() {
+        let dir = temp_vault("abort_conflict");
+        let created = vault_create_file(&dir, "notes/alpha.md", "# Alpha\n\nbase\n", false)
+            .expect("create file");
+
+        // Simulate an external edit in VS Code / another editor.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let external = vault_write_file(
+            &dir,
+            "notes/alpha.md",
+            "# Alpha\n\nbase\nexternal line\n",
+            VaultWriteOptions {
+                snapshot_before_overwrite: false,
+                encrypt_history: false,
+                ..Default::default()
+            },
+        )
+        .expect("external edit");
+
+        // Threadboard tries to save its stale in-memory draft with a CAS precondition.
+        let blocked = vault_write_file(
+            &dir,
+            "notes/alpha.md",
+            "# Alpha\n\nbase\nthreadboard line\n",
+            VaultWriteOptions {
+                expected_mtime_ms: Some(created.mtime_ms),
+                expected_hash: Some(created.hash),
+                abort_on_conflict: true,
+                snapshot_before_overwrite: false,
+                encrypt_history: false,
+                ..Default::default()
+            },
+        )
+        .expect("checked write");
+        assert!(blocked.conflict_detected);
+        assert!(!blocked.written);
+        assert_eq!(blocked.hash, external.hash);
+        assert_eq!(blocked.mtime_ms, external.mtime_ms);
+
+        // Disk still holds the external edit, not the stale Threadboard draft.
+        let read_back = vault_read_file(&dir, "notes/alpha.md").expect("read back");
+        assert_eq!(read_back.content, "# Alpha\n\nbase\nexternal line\n");
+
+        // Both the external edit and the base version are recoverable in history.
+        let store = TvcsStore::open(
+            &dir,
+            TvcsOptions {
+                encrypt: false,
+                ..Default::default()
+            },
+        )
+        .expect("open store");
+        let hist = store.history(20).expect("history");
+        assert!(hist.len() >= 2);
+        assert!(hist.iter().any(|s| s.label.as_deref() == Some("External edit")));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn matching_hash_ignores_metadata_only_mtime_touch() {
+        let dir = temp_vault("mtime_touch");
+        let created = vault_create_file(&dir, "notes/touch.md", "# Touch\n\nsame\n", false)
+            .expect("create file");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        // Bump mtime without changing bytes (metadata-only external sync touch).
+        let file = dir.join("notes/touch.md");
+        atomic_write_bytes(&file, b"# Touch\n\nsame\n").expect("metadata-only rewrite");
+
+        let saved = vault_write_file(
+            &dir,
+            "notes/touch.md",
+            "# Touch\n\nsame\nthreadboard edit\n",
+            VaultWriteOptions {
+                expected_mtime_ms: Some(created.mtime_ms),
+                expected_hash: Some(created.hash),
+                abort_on_conflict: true,
+                snapshot_before_overwrite: false,
+                encrypt_history: false,
+                ..Default::default()
+            },
+        )
+        .expect("checked write");
+        assert!(!saved.conflict_detected);
+        assert!(saved.written);
+        assert_eq!(
+            vault_read_file(&dir, "notes/touch.md")
+                .expect("read back")
+                .content,
+            "# Touch\n\nsame\nthreadboard edit\n"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

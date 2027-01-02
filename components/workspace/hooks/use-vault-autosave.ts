@@ -7,9 +7,11 @@ import {
   loadVaultSnapshot,
   recordNodeVersionSnapshot,
   saveVaultFile,
+  VaultFileConflictError,
   type VaultConnectionState,
   type VaultFileRecord,
 } from "@/lib/modus-vault";
+import type { DiskFileState, ExternalConflict } from "@/lib/vault-external-sync";
 
 export type WorkspaceSaveState = "saved" | "saving" | "dirty" | "error";
 
@@ -21,6 +23,9 @@ interface UseVaultAutosaveOptions {
   setWorkspaceError: React.Dispatch<React.SetStateAction<string | null>>;
   reportDraftPending: (pending: boolean) => void;
   notifyFileSaved: (relPath: string, content: string) => void;
+  getExpectedDiskState: (relPath: string) => DiskFileState | null;
+  isSavePaused: (relPath: string) => boolean;
+  onExternalConflict: (conflict: ExternalConflict) => void;
 }
 
 export interface UseVaultAutosaveResult {
@@ -51,6 +56,9 @@ export function useVaultAutosave({
   setWorkspaceError,
   reportDraftPending,
   notifyFileSaved,
+  getExpectedDiskState,
+  isSavePaused,
+  onExternalConflict,
 }: UseVaultAutosaveOptions): UseVaultAutosaveResult {
   const [saveState, setSaveState] = React.useState<WorkspaceSaveState>("saved");
   const saveTimerRef = React.useRef<number | null>(null);
@@ -75,9 +83,11 @@ export function useVaultAutosave({
     }
     const pending = pendingWriteRef.current;
     if (!pending) return true;
+    if (isSavePaused(pending.path)) return false;
     setSaveState("saving");
     try {
-      const updatedConfig = await saveVaultFile(pending.path, pending.content);
+      const expectedState = getExpectedDiskState(pending.path);
+      const updatedConfig = await saveVaultFile(pending.path, pending.content, { expectedState });
       const hasNewerDraft = pendingWriteRef.current !== pending;
       if (!hasNewerDraft) {
         pendingWriteRef.current = null;
@@ -102,6 +112,19 @@ export function useVaultAutosave({
       setWorkspaceError(null);
       return true;
     } catch (err) {
+      if (err instanceof VaultFileConflictError) {
+        // Keep the pending draft intact and pause autosave until the user chooses
+        // a resolution. Both sides are archived in encrypted history by the handler.
+        onExternalConflict({
+          path: pending.path,
+          baseline: getExpectedDiskState(pending.path),
+          localContent: pending.content,
+          external: err.current,
+        });
+        setSaveState("dirty");
+        reportDraftPending(true);
+        return false;
+      }
       setSaveState("error");
       setWorkspaceError(
         err instanceof Error
@@ -110,7 +133,15 @@ export function useVaultAutosave({
       );
       return false;
     }
-  }, [notifyFileSaved, reportDraftPending, setVaultState, setWorkspaceError]);
+  }, [
+    getExpectedDiskState,
+    isSavePaused,
+    notifyFileSaved,
+    onExternalConflict,
+    reportDraftPending,
+    setVaultState,
+    setWorkspaceError,
+  ]);
 
   const commitVersionSnapshot = React.useCallback(
     async (targetPath: string | null | undefined, contentOverride?: string): Promise<void> => {
@@ -151,12 +182,13 @@ export function useVaultAutosave({
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
       }
+      if (isSavePaused(targetPath)) return;
       const delay = autoSaveMsRef.current || 500;
       saveTimerRef.current = window.setTimeout(() => {
         void flushPendingSave();
       }, delay);
     },
-    [autoSaveMsRef, displayedEditorPathRef, flushPendingSave, reportDraftPending],
+    [autoSaveMsRef, displayedEditorPathRef, flushPendingSave, isSavePaused, reportDraftPending],
   );
 
   const handleRetrySave = React.useCallback(() => {

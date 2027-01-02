@@ -44,7 +44,19 @@ import {
   pickAndImportAndroidSafAsset,
   pickAndroidSafFolder,
 } from "@/lib/vault-android-saf-handle";
-import { isVaultFsNativeAvailable, vaultWatchStart, vaultWatchStop } from "@/lib/vault-fs-native";
+import {
+  isVaultFsNativeAvailable,
+  vaultReadFileNative,
+  vaultWatchStart,
+  vaultWatchStop,
+  vaultWriteFileNative,
+} from "@/lib/vault-fs-native";
+import {
+  hasExternalDiskChange,
+  setExternalSyncBaseline,
+  type CheckedWriteOutcome,
+  type DiskFileState,
+} from "@/lib/vault-external-sync";
 import {
   clearNodeHistory,
   deleteNodeVersion as deleteEncryptedNodeVersion,
@@ -1073,7 +1085,7 @@ function collectStarterPathsUnder(targetPath: string, isFolder: boolean): string
   return hits;
 }
 
-function computeVaultFileStats(
+export function computeVaultFileStats(
   relPath: string,
   content: string,
 ): { wordCount: number; blockCount: number } {
@@ -2960,10 +2972,81 @@ export async function disconnectVault(): Promise<void> {
   await idbDelete(STORE_SESSION, ACTIVE_VAULT_KEY);
 }
 
+/** Thrown when a checked save detects that another editor changed the file on disk. */
+export class VaultFileConflictError extends Error {
+  readonly current: DiskFileState;
+
+  constructor(current: DiskFileState) {
+    super("File changed outside Threadboard");
+    this.name = "VaultFileConflictError";
+    this.current = current;
+  }
+}
+
+/** Reads the authoritative disk state for a vault file on the active platform. */
+export async function readVaultDiskFileState(relPath: string): Promise<DiskFileState | null> {
+  const clean = assertSafeVaultPath(relPath);
+  const absVaultPath = getAbsoluteVaultPath();
+  if (absVaultPath && isVaultFsNativeAvailable()) {
+    try {
+      const native = await vaultReadFileNative(absVaultPath, clean);
+      return {
+        content: native.content,
+        lastModified: native.mtime_ms,
+        size: native.size,
+        hash: native.hash,
+      };
+    } catch {
+      return null;
+    }
+  }
+  if (!runtime?.dirHandle) return null;
+  try {
+    const data = await readTextFileFromDisk(runtime.dirHandle as DirHandleWithPermissions, clean);
+    if (!data) return null;
+    return {
+      content: data.content,
+      lastModified: data.lastModified,
+      size: data.size,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Saves a vault file with an optional optimistic-concurrency precondition.
+ * On conflict, nothing is written and the current external disk state is returned.
+ */
+export async function saveVaultFileChecked(
+  relPath: string,
+  content: string,
+  options?: {
+    expectedState?: DiskFileState | null;
+    requestPermission?: boolean;
+    recordHistory?: boolean;
+  },
+): Promise<CheckedWriteOutcome> {
+  try {
+    const config = await saveVaultFile(relPath, content, options);
+    const state = await readVaultDiskFileState(relPath);
+    return { status: state ? "saved" : "cache-only", config, savedState: state };
+  } catch (err) {
+    if (err instanceof VaultFileConflictError) {
+      return { status: "conflict", config: null, savedState: null, current: err.current };
+    }
+    throw err;
+  }
+}
+
 export async function saveVaultFile(
   relPath: string,
   content: string,
-  options?: { requestPermission?: boolean; recordHistory?: boolean },
+  options?: {
+    requestPermission?: boolean;
+    recordHistory?: boolean;
+    expectedState?: DiskFileState | null;
+  },
 ): Promise<ModusVaultConfig | null> {
   if (!runtime) throw new Error("No active local disk vault connected.");
 
@@ -2987,10 +3070,49 @@ export async function saveVaultFile(
     flushPending: true,
   });
   let savedMeta: { updatedAt: string; size: number; lastModified: number } | null = null;
+  let conflictState: DiskFileState | null = null;
+  const expected = options?.expectedState ?? null;
 
   if (canWriteDisk && runtime.dirHandle) {
     try {
-      savedMeta = await writeTextFileToDisk(runtime.dirHandle, clean, safeContent);
+      const absVaultPath = expected ? getAbsoluteVaultPath() : null;
+      if (absVaultPath && isVaultFsNativeAvailable()) {
+        // Native Rust compare-and-swap: detects external edits atomically and
+        // captures the external disk version into encrypted tvcs history.
+        const written = await vaultWriteFileNative(absVaultPath, clean, safeContent, {
+          expected_mtime_ms: expected?.lastModified,
+          expected_hash: expected?.hash,
+          abort_on_conflict: true,
+          snapshot_before_overwrite: true,
+          label: "Before save",
+        });
+        if (written.conflict_detected || !written.written) {
+          conflictState = {
+            content: (await readVaultDiskFileState(clean))?.content ?? "",
+            lastModified: written.mtime_ms,
+            size: written.size,
+            hash: written.hash,
+          };
+        } else {
+          savedMeta = {
+            updatedAt: new Date(written.mtime_ms).toISOString(),
+            size: written.size,
+            lastModified: written.mtime_ms,
+          };
+        }
+      } else {
+        // Browser FSA / Android SAF / mobile native app vault: read current disk
+        // state before writing so an external edit is never blindly overwritten.
+        if (expected) {
+          const current = await readVaultDiskFileState(clean);
+          if (current && hasExternalDiskChange(current, expected)) {
+            conflictState = current;
+          }
+        }
+        if (!conflictState) {
+          savedMeta = await writeTextFileToDisk(runtime.dirHandle, clean, safeContent);
+        }
+      }
     } catch (err) {
       if (isPermissionDeniedError(err)) {
         canWriteDisk = false;
@@ -3002,7 +3124,20 @@ export async function saveVaultFile(
     }
   }
 
+  if (conflictState) throw new VaultFileConflictError(conflictState);
+
   if (canWriteDisk && savedMeta) {
+    // Baseline for the next external-edit check is the exact state we just wrote.
+    const verifiedState = await readVaultDiskFileState(clean);
+    setExternalSyncBaseline(
+      activeVaultId,
+      clean,
+      verifiedState ?? {
+        content: safeContent,
+        lastModified: savedMeta.lastModified,
+        size: savedMeta.size,
+      },
+    );
     const updatedAt = savedMeta.updatedAt;
 
     const updatedConfig = await runSerializedConfigTask(async () => {

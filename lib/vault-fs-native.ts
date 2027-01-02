@@ -14,6 +14,7 @@ export interface NativeVaultFileRead {
 export interface NativeVaultWriteOptions {
   expected_mtime_ms?: number;
   expected_hash?: string;
+  abort_on_conflict?: boolean;
   snapshot_before_overwrite?: boolean;
   encrypt_history?: boolean;
   label?: string;
@@ -25,6 +26,7 @@ export interface NativeVaultWriteResult {
   mtime_ms: number;
   hash: string;
   conflict_detected: boolean;
+  written: boolean;
 }
 
 export interface NativeVaultChangeBatch {

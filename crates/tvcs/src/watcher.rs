@@ -28,7 +28,9 @@ impl Default for VaultWatcherOptions {
     fn default() -> Self {
         Self {
             debounce_ms: 350,
-            capture_interval_ms: 15_000,
+            // No time-based throttle: TvcsStore::capture_file already deduplicates
+            // identical content, so every distinct external edit is preserved.
+            capture_interval_ms: 0,
             encrypt_history: true,
         }
     }

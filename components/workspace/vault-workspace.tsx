@@ -13,6 +13,12 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { WorkspaceDialogs } from "@/components/workspace/dialogs/workspace-dialogs";
 import { useAppUpdater } from "@/components/workspace/hooks/use-app-updater";
 import { useCalendarAutoSync } from "@/components/workspace/hooks/use-calendar-auto-sync";
+import { useVaultExternalSync } from "@/components/workspace/hooks/use-vault-external-sync";
+import {
+  ExternalConflictBar,
+  ExternalSyncNoticeBar,
+} from "@/components/workspace/shell/external-conflict-bar";
+import { ExternalConflictDiffView } from "@/components/workspace/shell/external-conflict-diff-view";
 import { useLanSyncBridge } from "@/components/workspace/hooks/use-lan-sync-bridge";
 import { useVaultAutosave } from "@/components/workspace/hooks/use-vault-autosave";
 import { useVaultFileOps } from "@/components/workspace/hooks/use-vault-file-ops";
@@ -58,6 +64,12 @@ import {
   type VaultFileRecord,
 } from "@/lib/modus-vault";
 import { listenVaultChanged } from "@/lib/vault-fs-native";
+import {
+  clearExternalSyncState,
+  getExternalSyncBaseline,
+  isExternalSyncPaused,
+  type ExternalConflict,
+} from "@/lib/vault-external-sync";
 import { subscribeLocalVaultSyncEvents, subscribeVaultSyncEvents } from "@/lib/vault-sync-channel";
 
 const VaultP2PSyncDialog = dynamic(
@@ -171,11 +183,27 @@ export function VaultWorkspace({
     files: vaultState.files,
   });
 
+  const getExpectedDiskState = React.useCallback((relPath: string) => {
+    const vaultId = activeVaultIdRef.current;
+    return vaultId ? getExternalSyncBaseline(vaultId, relPath) : null;
+  }, []);
+  const isSavePaused = React.useCallback(
+    (relPath: string) =>
+      activeVaultIdRef.current ? isExternalSyncPaused(activeVaultIdRef.current, relPath) : false,
+    [],
+  );
+  const conflictHandlerRef = React.useRef<(conflict: ExternalConflict) => void>(() => {});
+  const onExternalConflict = React.useCallback((conflict: ExternalConflict) => {
+    conflictHandlerRef.current(conflict);
+  }, []);
+
   const {
     saveState,
     setSaveState,
     saveStateRef,
     pendingWriteRef,
+    saveTimerRef,
+    dirtyHistoryPathsRef,
     flushPendingSave,
     commitVersionSnapshot,
     handleMarkdownChange,
@@ -188,7 +216,25 @@ export function VaultWorkspace({
     setWorkspaceError,
     reportDraftPending,
     notifyFileSaved,
+    getExpectedDiskState,
+    isSavePaused,
+    onExternalConflict,
   });
+
+  const externalSync = useVaultExternalSync({
+    vaultIdRef: activeVaultIdRef,
+    displayedEditorPathRef,
+    pendingWriteRef,
+    saveTimerRef,
+    dirtyHistoryPathsRef,
+    saveStateRef,
+    setSaveState,
+    setVaultState,
+    reportDraftPending,
+  });
+  React.useEffect(() => {
+    conflictHandlerRef.current = externalSync.handleExternalConflict;
+  }, [externalSync.handleExternalConflict]);
 
   const {
     updateStatus,
@@ -275,19 +321,29 @@ export function VaultWorkspace({
     commitVersionSnapshot,
   });
 
+  const { conflict, syncBaselinesFromSnapshot, reconcileActivePath } = externalSync;
+
   const refreshVault = React.useCallback(async () => {
     try {
       const next = await loadVaultSnapshot();
       const pending = pendingWriteRef.current;
-      if (pending && next.status === "ready") {
+      syncBaselinesFromSnapshot(next);
+      if (next.status === "ready" && (pending || conflict)) {
+        const overlayPath = pending?.path ?? conflict?.path;
+        const overlayContent = pending?.content ?? conflict?.localContent;
         setVaultState({
           ...next,
           files: next.files.map((f) =>
-            f.path === pending.path ? { ...f, content: pending.content } : f,
+            f.path === overlayPath && overlayContent !== undefined
+              ? { ...f, content: overlayContent }
+              : f,
           ),
         });
       } else {
         setVaultState(next);
+      }
+      if (next.status === "ready" && !pending && !conflict) {
+        void reconcileActivePath();
       }
       setWorkspaceError(null);
       return next;
@@ -297,7 +353,7 @@ export function VaultWorkspace({
       );
       return null;
     }
-  }, [pendingWriteRef]);
+  }, [conflict, pendingWriteRef, reconcileActivePath, syncBaselinesFromSnapshot]);
 
   const syncLocalSnapshot = React.useCallback(async () => {
     const cached = getCachedVaultSnapshot();
@@ -341,6 +397,7 @@ export function VaultWorkspace({
       setHydrating(false);
       if (next.config) setTheme(resolveEffectiveSettings(next.config).theme);
       if (next.status === "ready") {
+        syncBaselinesFromSnapshot(next);
         const list = await listSavedVaults();
         if (!cancelled) setSavedVaults(list);
       }
@@ -348,7 +405,7 @@ export function VaultWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [setTheme]);
+  }, [setTheme, syncBaselinesFromSnapshot]);
 
   // Keep refs fresh for event listeners and async callbacks.
   React.useEffect(() => {
@@ -395,7 +452,13 @@ export function VaultWorkspace({
   React.useEffect(() => {
     let syncTimer: number | null = null;
     const scheduleRefresh = () => {
-      if (pendingWriteRef.current !== null) return;
+      // If the user has an unsaved draft, don't reload the whole snapshot over it.
+      // Still reconcile the active file so an external edit surfaces as a conflict
+      // immediately instead of waiting for the next autosave attempt.
+      if (pendingWriteRef.current !== null) {
+        void reconcileActivePath();
+        return;
+      }
       if (syncTimer !== null) window.clearTimeout(syncTimer);
       syncTimer = window.setTimeout(() => {
         syncTimer = null;
@@ -424,15 +487,19 @@ export function VaultWorkspace({
       unlistenNative?.();
       if (syncTimer !== null) window.clearTimeout(syncTimer);
     };
-  }, [pendingWriteRef, refreshVault]);
+  }, [pendingWriteRef, reconcileActivePath, refreshVault]);
 
-  // Snapshot outgoing file when switching via URL/back/forward.
+  // Snapshot outgoing file when switching via URL/back/forward, and check the
+  // newly opened file for external edits that landed while it was in background.
   React.useEffect(() => {
     const nextPath = displayedEditorFile?.path ?? null;
     const prevPath = previousEditorPathRef.current;
     previousEditorPathRef.current = nextPath;
-    if (prevPath && prevPath !== nextPath) void commitVersionSnapshot(prevPath);
-  }, [commitVersionSnapshot, displayedEditorFile?.path]);
+    if (prevPath && prevPath !== nextPath) {
+      void commitVersionSnapshot(prevPath);
+      void reconcileActivePath();
+    }
+  }, [commitVersionSnapshot, displayedEditorFile?.path, reconcileActivePath]);
 
   // Flush unsaved edits on tab close, history pop, visibility hide, and unmount.
   React.useEffect(() => {
@@ -457,7 +524,13 @@ export function VaultWorkspace({
         lastFocusSyncRef.current = now;
         void loadVaultSnapshot()
           .then((next) => {
-            if (next.status === "ready" && !pendingWriteRef.current) setVaultState(next);
+            if (next.status === "ready" && !pendingWriteRef.current) {
+              syncBaselinesFromSnapshot(next);
+              if (!externalSync.conflict) {
+                setVaultState(next);
+                void reconcileActivePath();
+              }
+            }
           })
           .catch(() => {});
       }
@@ -480,7 +553,15 @@ export function VaultWorkspace({
       document.removeEventListener("visibilitychange", onVisibilityChange);
       onExitFlush();
     };
-  }, [commitVersionSnapshot, flushPendingSave, pendingWriteRef, saveStateRef]);
+  }, [
+    commitVersionSnapshot,
+    externalSync.conflict,
+    flushPendingSave,
+    pendingWriteRef,
+    reconcileActivePath,
+    saveStateRef,
+    syncBaselinesFromSnapshot,
+  ]);
 
   const getHistoryCurrentContent = React.useCallback(() => {
     const path = displayedEditorFile?.path;
@@ -528,6 +609,8 @@ export function VaultWorkspace({
 
   const applyConnectedVaultState = React.useCallback(
     async (next: VaultConnectionState, resetActiveNote = false) => {
+      clearExternalSyncState();
+      syncBaselinesFromSnapshot(next);
       setVaultState(next);
       setSaveState("saved");
       setWorkspaceError(null);
@@ -540,7 +623,7 @@ export function VaultWorkspace({
         router.replace(routeMode === "overview" ? "/home" : "/library");
       }
     },
-    [hasActiveRouteNote, routeMode, router, setSaveState, setTheme],
+    [hasActiveRouteNote, routeMode, router, setSaveState, setTheme, syncBaselinesFromSnapshot],
   );
 
   const handleConfigUpdated = React.useCallback((nextCfg: ModusVaultConfig) => {
@@ -799,59 +882,87 @@ export function VaultWorkspace({
           />
         )}
 
-        <WorkspaceContentOutlet
-          routeMode={routeMode}
-          settingsOpen={settingsOpen}
-          settingsInitialSection={settingsInitialSection}
-          historyOpen={historyOpen}
-          historyRestoreNonce={historyRestoreNonce}
-          nodeHistoryState={nodeHistoryState}
-          displayedEditorFile={displayedEditorFile}
-          activeNotePath={activeNotePath}
-          isCanvasActive={isCanvasActive}
-          isDatabaseActive={isDatabaseActive}
-          showMoveTo={showMoveTo}
-          vaultState={vaultState}
-          vaultConfig={vaultState.config}
-          globalConfig={globalConfig}
-          effectiveSettings={effectiveSettings}
-          saveState={saveState}
-          p2pConnectedCount={p2pConnectedCount}
-          lanSyncRoot={activeVaultRootForP2p}
-          updateStatus={updateStatus}
-          importInputRef={importInputRef}
-          onCloseSettings={handleCloseSettings}
-          onConfigUpdated={handleConfigUpdated}
-          onGlobalConfigUpdated={setGlobalConfig}
-          onSyncDisk={handleSyncDiskCb}
-          onOpenOnboarding={() => {
-            setSettingsOpen(false);
-            setRevisitOnboarding(true);
-          }}
-          onOpenDeviceSync={handleOpenDeviceSyncSettings}
-          onCheckForUpdates={() => void checkForUpdates()}
-          onRestartAndUpdate={() => void restartAndUpdate()}
-          onHistoryClose={handleHistoryClose}
-          onOpenHistory={() => void handleOpenHistory()}
-          onRetrySave={handleRetrySave}
-          onChangeMarkdown={handleMarkdownChange}
-          onTitleChange={handleActiveTitleChange}
-          onIconChange={handleActiveIconChange}
-          onTogglePin={(file) => void fileOps.handleToggleFavorite(file)}
-          onOpenWikiLink={(target) => void fileOps.handleOpenWikiLink(target)}
-          onOpenGraphMap={handleOpenGraphMap}
-          onOpenOrCreateCanvas={(src) => void fileOps.handleOpenOrCreateCanvas(src)}
-          onDownloadActiveFile={fileOps.handleDownloadActiveFile}
-          onCloseActiveFile={() => void handleCloseActiveFile()}
-          onDuplicatePage={(target) => void fileOps.handleDuplicatePage(target)}
-          onRenameMovePage={handleOpenRenameModal}
-          onMoveToFolder={fileOps.handleMoveNoteToFolder}
-          onDeletePage={fileOps.requestDeleteNote}
-          onThemeChange={handleThemeChange}
-          onOpenNote={handleSelectNote}
-          onCreateFile={handleCreateFileCb}
-          syncLocalSnapshot={syncLocalSnapshot}
-        />
+        {conflict && (
+          <ExternalConflictBar
+            conflict={conflict}
+            open={externalSync.conflictBarOpen}
+            onExpand={() => externalSync.setConflictBarOpen((prev) => !prev)}
+            onKeepExternal={() => void externalSync.resolveKeepExternal()}
+            onKeepLocal={() => void externalSync.resolveKeepLocal()}
+            onCompareMerge={() => externalSync.setConflictViewOpen(true)}
+          />
+        )}
+
+        {!conflict && externalSync.notice && (
+          <ExternalSyncNoticeBar message={externalSync.notice.message} />
+        )}
+
+        {conflict && externalSync.conflictViewOpen ? (
+          <ExternalConflictDiffView
+            key={`${conflict.path}:${conflict.external.lastModified}:${conflict.localContent.length}`}
+            conflict={conflict}
+            onClose={() => externalSync.setConflictViewOpen(false)}
+            onSaveMerged={(content) => {
+              void externalSync.resolveMerged(content).then(() => {
+                externalSync.setConflictViewOpen(false);
+              });
+            }}
+          />
+        ) : (
+          <WorkspaceContentOutlet
+            routeMode={routeMode}
+            settingsOpen={settingsOpen}
+            settingsInitialSection={settingsInitialSection}
+            historyOpen={historyOpen}
+            historyRestoreNonce={historyRestoreNonce + externalSync.externalRevisionNonce}
+            nodeHistoryState={nodeHistoryState}
+            displayedEditorFile={displayedEditorFile}
+            activeNotePath={activeNotePath}
+            isCanvasActive={isCanvasActive}
+            isDatabaseActive={isDatabaseActive}
+            showMoveTo={showMoveTo}
+            vaultState={vaultState}
+            vaultConfig={vaultState.config}
+            globalConfig={globalConfig}
+            effectiveSettings={effectiveSettings}
+            saveState={saveState}
+            p2pConnectedCount={p2pConnectedCount}
+            lanSyncRoot={activeVaultRootForP2p}
+            updateStatus={updateStatus}
+            importInputRef={importInputRef}
+            onCloseSettings={handleCloseSettings}
+            onConfigUpdated={handleConfigUpdated}
+            onGlobalConfigUpdated={setGlobalConfig}
+            onSyncDisk={handleSyncDiskCb}
+            onOpenOnboarding={() => {
+              setSettingsOpen(false);
+              setRevisitOnboarding(true);
+            }}
+            onOpenDeviceSync={handleOpenDeviceSyncSettings}
+            onCheckForUpdates={() => void checkForUpdates()}
+            onRestartAndUpdate={() => void restartAndUpdate()}
+            onHistoryClose={handleHistoryClose}
+            onOpenHistory={() => void handleOpenHistory()}
+            onRetrySave={handleRetrySave}
+            onChangeMarkdown={handleMarkdownChange}
+            onTitleChange={handleActiveTitleChange}
+            onIconChange={handleActiveIconChange}
+            onTogglePin={(file) => void fileOps.handleToggleFavorite(file)}
+            onOpenWikiLink={(target) => void fileOps.handleOpenWikiLink(target)}
+            onOpenGraphMap={handleOpenGraphMap}
+            onOpenOrCreateCanvas={(src) => void fileOps.handleOpenOrCreateCanvas(src)}
+            onDownloadActiveFile={fileOps.handleDownloadActiveFile}
+            onCloseActiveFile={() => void handleCloseActiveFile()}
+            onDuplicatePage={(target) => void fileOps.handleDuplicatePage(target)}
+            onRenameMovePage={handleOpenRenameModal}
+            onMoveToFolder={fileOps.handleMoveNoteToFolder}
+            onDeletePage={fileOps.requestDeleteNote}
+            onThemeChange={handleThemeChange}
+            onOpenNote={handleSelectNote}
+            onCreateFile={handleCreateFileCb}
+            syncLocalSnapshot={syncLocalSnapshot}
+          />
+        )}
       </SidebarInset>
 
       {searchOpen && (
