@@ -26,7 +26,7 @@ tokio = { version = "1", features = [
 ] }
 aes-gcm = "0.11"
 hkdf = "0.12"
-hmac = "0.12"
+hmac = "0.13"
 sha2 = "0.10"
 blake3 = "1.5"
 zstd = "0.13"
