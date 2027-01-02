@@ -8,12 +8,12 @@ const isTauriBuild = process.env.BUILD_TARGET === "tauri";
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} 'wasm-unsafe-eval' blob: https://vercel.live`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} 'wasm-unsafe-eval' blob: https://vercel.live https://tally.so`,
   "style-src 'self' 'unsafe-inline' https://vercel.live",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data: https://fonts.gstatic.com https://esm.sh https://vercel.live https://assets.vercel.com",
-  `connect-src 'self' https://esm.sh https://unpkg.com https://vercel.live wss://ws-us3.pusher.com${isDev ? " ws: wss:" : ""}`,
-  "frame-src 'self' https://vercel.live https://www.youtube-nocookie.com https://www.youtube.com https://maps.google.com https://www.google.com https://excalidraw.com https://app.excalidraw.com",
+  `connect-src 'self' https://esm.sh https://unpkg.com https://vercel.live https://api.tally.so wss://ws-us3.pusher.com${isDev ? " ws: wss:" : ""}`,
+  "frame-src 'self' https://vercel.live https://www.youtube-nocookie.com https://www.youtube.com https://maps.google.com https://www.google.com https://excalidraw.com https://app.excalidraw.com https://tally.so",
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

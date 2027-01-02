@@ -1,7 +1,41 @@
 {
-  "generatedAt": "2027-01-01T16:41:50.827Z",
-  "currentVersion": "1.2.1",
+  "generatedAt": "2027-01-02T12:30:51.095Z",
+  "currentVersion": "1.2.2",
   "releases": [
+    {
+      "version": "1.2.2",
+      "tag": "v1.2.2",
+      "date": "2027-01-02",
+      "groups": [
+        {
+          "name": "Features",
+          "items": [
+            {
+              "message": "Improve onboarding vault selection and language options"
+            }
+          ]
+        },
+        {
+          "name": "Bug Fixes",
+          "items": [
+            {
+              "message": "Sync external file edits and repair desktop auto-updater"
+            }
+          ]
+        },
+        {
+          "name": "Styling",
+          "items": [
+            {
+              "message": "Tweak onboarding preview heading tracking"
+            },
+            {
+              "message": "Polish vault onboarding layout"
+            }
+          ]
+        }
+      ]
+    },
     {
       "version": "1.2.1",
       "tag": "v1.2.1",
@@ -621,255 +655,6 @@
             {
               "scope": "release",
               "message": "Add automatic SemVer bumping and desktop release workflow"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "version": "0.1.0",
-      "tag": "v0.1.0",
-      "date": "2026-12-25",
-      "groups": [
-        {
-          "name": "Features",
-          "items": [
-            {
-              "scope": "tauri",
-              "message": "Add Tauri v2 desktop and mobile setup, onboarding entry, and RSC export fix"
-            },
-            {
-              "scope": "sync-beta",
-              "message": "Harden P2P WebRTC/CRDT sync, add QR-first pairing with scanner, and optimize mobile UI"
-            },
-            {
-              "scope": "sync-beta",
-              "message": "Add BroadcastChannel multi-tab sync, resume banner, and LAN manifest diff"
-            },
-            {
-              "scope": "vault",
-              "message": "Add inline & page comments, hide scrollbars, and default wide editor width"
-            },
-            {
-              "scope": "ui,vault",
-              "message": "Directional theme transition, section/file favicons, mobile left-align, remove linked panel, and runtime fixes"
-            },
-            {
-              "scope": "landing",
-              "message": "Rebuild live editor showcase, scroll transitions, nav copy, and leak fixes"
-            },
-            {
-              "scope": "vault",
-              "message": "Add linked pages panel, YouTube/Maps/Excalidraw embeds, left move button, and scroll/resize fixes"
-            },
-            {
-              "scope": "landing,vault",
-              "message": "Scroll-driven use-cases, liquid nav swap, fresh screenshots, remove pills, and perf fixes"
-            },
-            {
-              "scope": "landing",
-              "message": "Add feature chroma grid and refine use-cases and footer"
-            },
-            {
-              "scope": "vault",
-              "message": "Add bookmark link previews, update landing visuals, and polish UI"
-            },
-            {
-              "scope": "vault",
-              "message": "Unify visual block theme, frameless table, spellcheck, citations, and top-level routes"
-            },
-            {
-              "scope": "notes",
-              "message": "Optimize SEO, a11y, editor safety, folder move, block rail, code and chart blocks"
-            },
-            {
-              "scope": "ui",
-              "message": "Keep mobile nav on top outside editor and sync favicon with page icon"
-            },
-            {
-              "scope": "vault",
-              "message": "Harden disk sync, add Notion-style routes, editor UI, emojis, banners, and slash menu"
-            },
-            {
-              "message": "Make landing static and streamline markdown note creation"
-            },
-            {
-              "message": "Apply brand logo, responsive polish, and search fix"
-            },
-            {
-              "scope": "nav",
-              "message": "Open files without browser history stacking and add Back-to-Home controls"
-            },
-            {
-              "scope": "a11y",
-              "message": "Improve database keyboard navigation, ARIA live feedback, and board/table focus accessibility"
-            },
-            {
-              "message": "Add subitems, dependencies, property sidebar, formula/rollup upgrades, and timeline wheel scroll"
-            },
-            {
-              "message": "Add FullCalendar/TanStack/dnd-kit/Virtuoso database views, Notion styling, and inline .md databases"
-            },
-            {
-              "message": "Add portable .db.md database views, AST formulas, and WebP asset pipeline"
-            },
-            {
-              "message": "Polish dashboard grid, tables, and UI accessibility"
-            },
-            {
-              "message": "Multi-note interactive demo and scroll-aware floating navbar"
-            },
-            {
-              "message": "Rebuild landing demo as interactive fixed-height sandbox"
-            },
-            {
-              "message": "Add vault preview and workspace help"
-            },
-            {
-              "message": "Add local disk markdown vault, BlockNote editor, glassmorphic command palette, and folder management"
-            },
-            {
-              "message": "Refine closing CTA section with desktop scale, keyword doodles, and rotating pill button"
-            },
-            {
-              "message": "Add interactive Modus footer, critique polish, and mobile web refinements"
-            },
-            {
-              "message": "Redesign front-facing hero illustration with brain idea trails and navbar GitHub hover"
-            },
-            {
-              "message": "Add floating 3-part navbar, Modus branding, mobile polish, and Vercel Next.js config"
-            },
-            {
-              "message": "Add Notion-inspired hero landing page, motion gliders, and PikaIcons UI"
-            }
-          ]
-        },
-        {
-          "name": "Bug Fixes",
-          "items": [
-            {
-              "scope": "a11y,ui",
-              "message": "Label checklist inputs, harden touch targets, fix name mismatches, add code scroll fade, and polish landing"
-            },
-            {
-              "scope": "security,perf",
-              "message": "Sanitize DB file/action URLs, close hex IPv6 SSRF gap, cap rate limiter, and code-split vault views"
-            },
-            {
-              "scope": "security",
-              "message": "Harden preview API, headers, and vulnerable deps"
-            },
-            {
-              "scope": "landing",
-              "message": "Wrap client-only dynamic components in Suspense for prerendering"
-            },
-            {
-              "scope": "security",
-              "message": "Allow Vercel Toolbar in CSP, drop browsing-topics, avoid unused font preloads"
-            },
-            {
-              "message": "Create a new note directly without the new-file dialog"
-            },
-            {
-              "message": "Hide note title controls from mobile editor toolbar"
-            },
-            {
-              "message": "Move mobile nav to bottom and improve toolbar sizing"
-            },
-            {
-              "message": "Simplify and make mobile top navigation clearer"
-            },
-            {
-              "message": "Messy nav bar and fix the padding"
-            },
-            {
-              "message": "Harden static landing export and finalize branding updates"
-            },
-            {
-              "message": "Make landing html export resilient on Vercel"
-            },
-            {
-              "message": "Create new databases as blank by default"
-            },
-            {
-              "message": "Restore database property editor back navigation"
-            },
-            {
-              "message": "Polish navbar touch targets, compact geometry, and focus rings"
-            },
-            {
-              "message": "Tighten GitHub button padding on small screens"
-            },
-            {
-              "message": "Show logo icon only on mobile navbar"
-            },
-            {
-              "message": "Equal navbar pill padding and responsive mobile navbar"
-            },
-            {
-              "message": "Improve landing and vault workspace UX"
-            },
-            {
-              "message": "Move well-known routes out of dotfolder for tsc/vp lint and fix jsx-a11y warnings"
-            },
-            {
-              "scope": "canvas",
-              "message": "Narrow fingerprint primitives to satisfy no-base-to-string"
-            }
-          ]
-        },
-        {
-          "name": "Performance",
-          "items": [
-            {
-              "scope": "vault,next",
-              "message": "Avoid frontmatter re-parsing per keystroke and expand optimizePackageImports"
-            },
-            {
-              "message": "Optimize landing assets for lighthouse"
-            },
-            {
-              "message": "Optimize landing bundle/animations and add security + Agentic AI discovery"
-            }
-          ]
-        },
-        {
-          "name": "Refactoring",
-          "items": [
-            {
-              "scope": "vault",
-              "message": "Adopt date-fns for relative and edited timestamps"
-            }
-          ]
-        },
-        {
-          "name": "Styling",
-          "items": [
-            {
-              "message": "Use canonical Tailwind utility classes in landing, chart, and editor"
-            }
-          ]
-        },
-        {
-          "name": "CI",
-          "items": [
-            {
-              "message": "Add desktop release, changelog, CI, PR title, mobile build, and Dependabot workflows"
-            }
-          ]
-        },
-        {
-          "name": "Maintenance",
-          "items": [
-            {
-              "message": "Normalize formatting in landing and workspace files"
-            },
-            {
-              "message": "Commit staged database updates"
-            },
-            {
-              "message": "Add shadcn/ui components and migrate toolchain to Vite+"
             }
           ]
         }

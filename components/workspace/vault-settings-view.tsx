@@ -7,6 +7,7 @@ import { ArrowLeftIcon } from "@pikaicons/core-free";
 
 import { SettingsCalendarsPanel } from "@/components/workspace/settings-calendars-panel";
 import { SettingsDeviceSyncPanel } from "@/components/workspace/settings-device-sync-panel";
+import { SettingsTallyPanel } from "@/components/workspace/settings-tally-panel";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -598,6 +599,12 @@ export function VaultSettingsView({
               vaultRoot={lanSyncRoot ?? getAbsoluteVaultPath()}
               active
             />
+          )}
+
+          {section === "forms" && (
+            <div className="pt-4">
+              <SettingsTallyPanel active />
+            </div>
           )}
 
           {section === "general" && (

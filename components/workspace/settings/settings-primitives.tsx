@@ -5,6 +5,7 @@ import {
   CalendarIcon,
   FolderIcon,
   LaptopIcon,
+  PinIcon,
   PencilEditIcon,
   RefreshIcon,
   Settings01Icon,
@@ -13,7 +14,14 @@ import {
 import { Label } from "@/components/ui/label";
 import { cn } from "cn";
 
-export type SettingsSectionId = "vault" | "editor" | "calendars" | "sync" | "general" | "updates";
+export type SettingsSectionId =
+  | "vault"
+  | "editor"
+  | "calendars"
+  | "sync"
+  | "forms"
+  | "general"
+  | "updates";
 
 export const SETTINGS_SECTIONS: ReadonlyArray<{
   id: SettingsSectionId;
@@ -45,6 +53,12 @@ export const SETTINGS_SECTIONS: ReadonlyArray<{
     description:
       "Pair phones and computers over Wi-Fi with QR codes, PINs, and encrypted LAN sync.",
     icon: LaptopIcon,
+  },
+  {
+    id: "forms",
+    label: "Forms",
+    description: "Connect Tally and publish local form databases without API keys.",
+    icon: PinIcon,
   },
   {
     id: "general",

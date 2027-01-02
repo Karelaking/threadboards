@@ -246,6 +246,18 @@ export interface DbFormField {
   showIf?: DbFormFieldCondition;
 }
 
+export interface DbFormTallySource {
+  formId: string;
+  publicUrl?: string;
+  embedUrl?: string;
+  status?: "DRAFT" | "PUBLISHED";
+  workspaceId?: string;
+  lastSyncAt?: string;
+  lastSubmissionId?: string;
+  questionMap?: Record<string, string>;
+  publishedSignature?: string;
+}
+
 export interface DbFormConfig {
   title?: string;
   description?: string;
@@ -262,6 +274,7 @@ export interface DbFormConfig {
   accent?: DbFormAccent;
   includeNotes?: boolean;
   notesLabel?: string;
+  tally?: DbFormTallySource;
 }
 
 export interface DbFeedConfig {
@@ -332,6 +345,13 @@ export interface DbView {
 
 export type DbPropValue = string | number | boolean | string[] | DbFileItem[] | null | undefined;
 
+export interface DbRowTallySource {
+  formId: string;
+  submissionId: string;
+  submittedAt?: string;
+  respondentId?: string;
+}
+
 export interface DbRow {
   id: string;
   title: string;
@@ -346,6 +366,7 @@ export interface DbRow {
   lastEditedBy?: string;
   createdAt: string;
   updatedAt: string;
+  tallySource?: DbRowTallySource;
 }
 
 export interface ModusDatabaseDoc {

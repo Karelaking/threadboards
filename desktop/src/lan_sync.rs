@@ -1951,7 +1951,7 @@ async fn connect_and_sync_peer(
     draft_pending: &Arc<AtomicBool>,
     peer_id: &str,
 ) -> Result<(), String> {
-    let (addr, peer_key, active_vh, self_id, self_name) = {
+    let (addr, peer_key, shared_vh, self_id, self_name) = {
         let state = inner.lock().unwrap_or_else(|e| e.into_inner());
         let vh = state
             .vault_hash
@@ -1965,7 +1965,8 @@ async fn connect_and_sync_peer(
         if !peer.belongs_to_local_vault(&vh) {
             return Err("Peer belongs to a different vault".to_string());
         }
-        let pair_vh = peer.vault_hash.clone();
+        // Use the shared vault hash agreed during pairing (supports cross-device vault IDs).
+        let shared_vh = peer.vault_hash.clone();
         let addr = state
             .discovered
             .get(peer_id)
@@ -1976,7 +1977,7 @@ async fn connect_and_sync_peer(
         (
             addr,
             key,
-            pair_vh,
+            shared_vh,
             state.persisted.device_id.clone(),
             state.persisted.device_name.clone(),
         )
@@ -2008,7 +2009,7 @@ async fn connect_and_sync_peer(
             v: PROTOCOL_VERSION,
             device_id: self_id.clone(),
             device_name: self_name,
-            vault_hash: active_vh.clone(),
+            vault_hash: shared_vh.clone(),
             nonce: hex::encode(client_nonce),
         },
     )
@@ -2039,7 +2040,7 @@ async fn connect_and_sync_peer(
         &peer_key,
         &[
             b"auth-resp",
-            active_vh.as_bytes(),
+            shared_vh.as_bytes(),
             &client_nonce,
             &server_nonce,
             server_device_id.as_bytes(),
@@ -2053,7 +2054,7 @@ async fn connect_and_sync_peer(
         &peer_key,
         &[
             b"auth-confirm",
-            active_vh.as_bytes(),
+            shared_vh.as_bytes(),
             &client_nonce,
             &server_nonce,
             self_id.as_bytes(),

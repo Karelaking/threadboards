@@ -837,6 +837,61 @@ export function normalizeDatabaseDoc(
                 ? { includeNotes: formRaw.includeNotes }
                 : {}),
               ...(typeof formRaw.notesLabel === "string" ? { notesLabel: formRaw.notesLabel } : {}),
+              ...(() => {
+                const tallyRaw =
+                  formRaw.tally &&
+                  typeof formRaw.tally === "object" &&
+                  !Array.isArray(formRaw.tally)
+                    ? (formRaw.tally as Record<string, unknown>)
+                    : null;
+                if (!tallyRaw || typeof tallyRaw.formId !== "string" || !tallyRaw.formId.trim())
+                  return {};
+                const questionMapRaw =
+                  tallyRaw.questionMap &&
+                  typeof tallyRaw.questionMap === "object" &&
+                  !Array.isArray(tallyRaw.questionMap)
+                    ? (tallyRaw.questionMap as Record<string, unknown>)
+                    : null;
+                const questionMap = questionMapRaw
+                  ? Object.fromEntries(
+                      Object.entries(questionMapRaw).filter(
+                        (e): e is [string, string] =>
+                          typeof e[0] === "string" &&
+                          typeof e[1] === "string" &&
+                          e[0].length > 0 &&
+                          e[1].length > 0,
+                      ),
+                    )
+                  : undefined;
+                return {
+                  tally: {
+                    formId: tallyRaw.formId.trim(),
+                    ...(typeof tallyRaw.publicUrl === "string" && tallyRaw.publicUrl
+                      ? { publicUrl: tallyRaw.publicUrl }
+                      : {}),
+                    ...(typeof tallyRaw.embedUrl === "string" && tallyRaw.embedUrl
+                      ? { embedUrl: tallyRaw.embedUrl }
+                      : {}),
+                    ...(tallyRaw.status === "DRAFT" || tallyRaw.status === "PUBLISHED"
+                      ? { status: tallyRaw.status }
+                      : {}),
+                    ...(typeof tallyRaw.workspaceId === "string" && tallyRaw.workspaceId
+                      ? { workspaceId: tallyRaw.workspaceId }
+                      : {}),
+                    ...(typeof tallyRaw.lastSyncAt === "string" && tallyRaw.lastSyncAt
+                      ? { lastSyncAt: tallyRaw.lastSyncAt }
+                      : {}),
+                    ...(typeof tallyRaw.lastSubmissionId === "string" && tallyRaw.lastSubmissionId
+                      ? { lastSubmissionId: tallyRaw.lastSubmissionId }
+                      : {}),
+                    ...(questionMap && Object.keys(questionMap).length > 0 ? { questionMap } : {}),
+                    ...(typeof tallyRaw.publishedSignature === "string" &&
+                    tallyRaw.publishedSignature
+                      ? { publishedSignature: tallyRaw.publishedSignature }
+                      : {}),
+                  },
+                };
+              })(),
               ...(Array.isArray(formRaw.fields)
                 ? {
                     fields: formRaw.fields
@@ -1005,6 +1060,33 @@ export function normalizeDatabaseDoc(
         : {}),
       createdAt: typeof r.createdAt === "string" && r.createdAt ? r.createdAt : now,
       updatedAt: typeof r.updatedAt === "string" && r.updatedAt ? r.updatedAt : now,
+      ...(() => {
+        const ts =
+          r.tallySource && typeof r.tallySource === "object" && !Array.isArray(r.tallySource)
+            ? (r.tallySource as Record<string, unknown>)
+            : null;
+        if (
+          !ts ||
+          typeof ts.formId !== "string" ||
+          !ts.formId.trim() ||
+          typeof ts.submissionId !== "string" ||
+          !ts.submissionId.trim()
+        ) {
+          return {};
+        }
+        return {
+          tallySource: {
+            formId: ts.formId.trim(),
+            submissionId: ts.submissionId.trim(),
+            ...(typeof ts.submittedAt === "string" && ts.submittedAt
+              ? { submittedAt: ts.submittedAt }
+              : {}),
+            ...(typeof ts.respondentId === "string" && ts.respondentId
+              ? { respondentId: ts.respondentId }
+              : {}),
+          },
+        };
+      })(),
     });
   }
 

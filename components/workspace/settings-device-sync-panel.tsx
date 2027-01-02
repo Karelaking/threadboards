@@ -195,6 +195,17 @@ export function SettingsDeviceSyncPanel({
     setNotice(null);
     setScannerOpen(false);
     try {
+      // Ensure LAN sync is running on this (joiner) device before pairing.
+      // The joiner sends the request to the host address from the QR/PIN.
+      let root = effectiveVaultRoot;
+      if (vaultId && !root) {
+        root = await lanSyncDefaultRoot(vaultId).catch(() => null);
+        if (root) setResolvedMirror({ vaultId, path: root });
+      }
+      if (vaultId && root && syncState.status !== "running") {
+        const started = await lanSyncStart(vaultId, root);
+        setSyncState(started);
+      }
       const next = await lanSyncPair(params);
       prevPeerCountRef.current = next.peers.length;
       setSyncState(next);
