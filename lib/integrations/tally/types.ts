@@ -2,12 +2,15 @@ export const TALLY_API_BASE = "https://api.tally.so";
 export const TALLY_OAUTH_AUTHORIZE_URL = "https://api.tally.so/oauth/authorize";
 export const TALLY_OAUTH_TOKEN_URL = "https://api.tally.so/oauth/token";
 export const TALLY_OAUTH_REGISTER_URL = "https://api.tally.so/oauth/register";
-export const TALLY_OAUTH_SCOPES = "user forms responses";
+export const TALLY_OAUTH_SCOPES = "mcp";
+export const TALLY_MCP_URL = "https://api.tally.so/mcp";
+export const TALLY_MCP_RESOURCE = "https://api.tally.so/mcp";
 export const TALLY_API_VERSION = "2025-02-01";
 
 export interface TallyOAuthClientRegistration {
   clientId: string;
   redirectUris: string[];
+  scope?: string;
   createdAt: string;
 }
 
@@ -43,6 +46,9 @@ export interface TallyWorkspace {
 export interface TallyFormSummary {
   id: string;
   name: string;
+  publicUrl?: string;
+  shareUrl?: string;
+  url?: string;
   workspaceId?: string;
   status?: "BLANK" | "DRAFT" | "PUBLISHED";
   numberOfSubmissions?: number;
@@ -99,7 +105,7 @@ export type TallyBlockType =
 
 export interface TallyBlock {
   uuid: string;
-  type: TallyBlockType | string;
+  type: TallyBlockType | (string & {});
   groupUuid: string;
   groupType: string;
   payload: Record<string, unknown>;
@@ -160,6 +166,17 @@ export interface TallySubmissionsPage {
   };
   questions?: TallyQuestion[];
   submissions: TallySubmission[];
+}
+
+export interface TallyMcpTool {
+  name: string;
+  description?: string;
+  inputSchema?: {
+    type?: string;
+    properties?: Record<string, { type?: string; description?: string; [key: string]: unknown }>;
+    required?: string[];
+    [key: string]: unknown;
+  };
 }
 
 export interface TallyApiErrorShape {

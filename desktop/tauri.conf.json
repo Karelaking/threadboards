@@ -28,11 +28,9 @@
     "security": {
       "assetProtocol": {
         "enable": true,
-        "scope": [
-          "**"
-        ]
+        "scope": ["**"]
       },
-      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: asset: http://asset.localhost https://asset.localhost; media-src 'self' data: blob: https: asset: http://asset.localhost https://asset.localhost; font-src 'self' data: https://fonts.gstatic.com https://esm.sh; connect-src 'self' ipc: http://ipc.localhost https://esm.sh https://unpkg.com https://www.youtube.com https://cdn.jsdelivr.net https://raw.githubusercontent.com https://api.github.com; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://maps.google.com https://www.google.com https://excalidraw.com https://app.excalidraw.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self';"
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: asset: http://asset.localhost https://asset.localhost; media-src 'self' data: blob: https: asset: http://asset.localhost https://asset.localhost; font-src 'self' data: https://fonts.gstatic.com https://esm.sh; connect-src 'self' ipc: http://ipc.localhost https://esm.sh https://unpkg.com https://www.youtube.com https://cdn.jsdelivr.net https://raw.githubusercontent.com https://api.github.com https://api.tally.so; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://maps.google.com https://www.google.com https://excalidraw.com https://app.excalidraw.com https://tally.so; worker-src 'self' blob:; object-src 'none'; base-uri 'self';"
     }
   },
   "bundle": {

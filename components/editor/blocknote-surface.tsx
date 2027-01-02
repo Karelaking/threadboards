@@ -943,7 +943,8 @@ export const BlockNoteSurface = React.memo(function BlockNoteSurface({
         },
         {
           title: "Form",
-          aliases: ["form", "survey", "input", "db"],
+          subtext: "Create an editable form inside this note and publish a Tally share link",
+          aliases: ["form", "survey", "input", "db", "tally", "shareable form"],
           group: "Database",
           onItemClick: () => insertInlineDatabaseBlock("form", true),
         },

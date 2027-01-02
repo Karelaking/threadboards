@@ -64,7 +64,9 @@ function toPropValue(prop: DbProperty | undefined, answer: unknown): DbPropValue
           .join(", ");
       }
       if (typeof answer === "object") return JSON.stringify(answer);
-      return typeof answer === "string" ? answer : String(answer);
+      if (typeof answer === "string") return answer;
+      if (typeof answer === "number" || typeof answer === "boolean") return String(answer);
+      return "";
   }
 }
 
@@ -89,7 +91,7 @@ export interface TallySubmissionImportResult {
 
 /**
  * Convert Tally submissions into DbRows. Dedupe by existing row.tallySource.submissionId.
- * questionMap is propId -> Tally question/title UUID (from form publish).
+ * questionMap is propId -> Tally input block group UUID (from form publish).
  */
 export function mapTallySubmissionsToRows(args: {
   doc: ModusDatabaseDoc;
@@ -154,7 +156,12 @@ export function mapTallySubmissionsToRows(args: {
 
       const value = toPropValue(prop, resp.answer);
       if (prop.type === "title") {
-        titleValue = typeof value === "string" ? value : value == null ? "" : String(value);
+        titleValue =
+          typeof value === "string"
+            ? value
+            : typeof value === "number" || typeof value === "boolean"
+              ? String(value)
+              : "";
       } else {
         rowProps[mappedPropId] = value;
       }

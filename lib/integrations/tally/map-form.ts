@@ -17,25 +17,24 @@ function uuid(): string {
   });
 }
 
-function textBlock(title: string, description?: string): TallyBlock[] {
+function textBlock(title: string, description?: string, submitLabel?: string): TallyBlock[] {
   const blocks: TallyBlock[] = [];
   const groupUuid = uuid();
+  const trimmedSubmit = submitLabel?.trim();
   blocks.push({
     uuid: uuid(),
     type: "FORM_TITLE",
     groupUuid,
-    groupType: "FORM_TITLE",
+    groupType: "TEXT",
     payload: {
       title,
       html: title,
-      ...(description?.trim()
-        ? {
-            description: description.trim(),
-            descriptionHtml: description.trim(),
-          }
-        : {}),
+      ...(trimmedSubmit ? { button: { label: trimmedSubmit } } : {}),
     },
   });
+  if (description?.trim()) {
+    blocks.push(makeInputBlock("TEXT", uuid(), "TEXT", { html: description.trim() }));
+  }
   return blocks;
 }
 
@@ -111,6 +110,7 @@ function mapFieldToBlocks(
 
   const type = prop?.type ?? "text";
   const inputGroup = uuid();
+  const questionContentStart = blocks.length;
 
   switch (type) {
     case "number":
@@ -118,8 +118,8 @@ function mapFieldToBlocks(
         makeInputBlock("INPUT_NUMBER", inputGroup, "INPUT_NUMBER", {
           isRequired: required,
           placeholder,
-          ...(typeof field.min === "number" ? { minValue: field.min, hasMinValue: true } : {}),
-          ...(typeof field.max === "number" ? { maxValue: field.max, hasMaxValue: true } : {}),
+          ...(typeof field.min === "number" ? { minNumber: field.min, hasMinNumber: true } : {}),
+          ...(typeof field.max === "number" ? { maxNumber: field.max, hasMaxNumber: true } : {}),
         }),
       );
       break;
@@ -166,7 +166,7 @@ function mapFieldToBlocks(
     }
     case "multi_select": {
       const opts = optionsForProperty(prop);
-      blocks.push(...choiceBlocks("CHECKBOX", opts, required));
+      blocks.push(...choiceBlocks("MULTI_SELECT_OPTION", opts, required));
       break;
     }
     case "text":
@@ -178,10 +178,10 @@ function mapFieldToBlocks(
             isRequired: required,
             placeholder,
             ...(typeof field.maxLength === "number"
-              ? { hasMaxLength: true, maxLength: field.maxLength }
+              ? { hasMaxCharacters: true, maxCharacters: field.maxLength }
               : {}),
             ...(typeof field.minLength === "number"
-              ? { hasMinLength: true, minLength: field.minLength }
+              ? { hasMinCharacters: true, minCharacters: field.minLength }
               : {}),
           }),
         );
@@ -191,10 +191,10 @@ function mapFieldToBlocks(
             isRequired: required,
             placeholder,
             ...(typeof field.maxLength === "number"
-              ? { hasMaxLength: true, maxLength: field.maxLength }
+              ? { hasMaxCharacters: true, maxCharacters: field.maxLength }
               : {}),
             ...(typeof field.minLength === "number"
-              ? { hasMinLength: true, minLength: field.minLength }
+              ? { hasMinCharacters: true, minCharacters: field.minLength }
               : {}),
           }),
         );
@@ -202,13 +202,13 @@ function mapFieldToBlocks(
       break;
   }
 
-  // The TITLE block uuid is the stable question key we store for response mapping.
-  return { blocks, questionKey: title.blocks[0]?.uuid };
+  // Tally question responses reference the block group UUID, not the TITLE block UUID.
+  return { blocks, questionKey: blocks[questionContentStart]?.groupUuid };
 }
 
 export interface TallyFormBuildResult {
   blocks: TallyBlock[];
-  questionMap: Record<string, string>; // propId -> TITLE block uuid
+  questionMap: Record<string, string>; // propId -> input block group UUID
 }
 
 export function buildTallyFormFromDatabase(
@@ -218,7 +218,7 @@ export function buildTallyFormFromDatabase(
   const formConfig: DbFormConfig = view.form ?? {};
   const title = (formConfig.title?.trim() || doc.title || "Untitled form").trim();
   const description = formConfig.description?.trim();
-  const blocks: TallyBlock[] = [...textBlock(title, description)];
+  const blocks: TallyBlock[] = [...textBlock(title, description, formConfig.submitLabel)];
 
   const propsById = new Map(doc.props.map((p) => [p.id, p]));
   const candidateProps = doc.props.filter(

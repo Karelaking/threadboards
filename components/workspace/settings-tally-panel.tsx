@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { cn } from "cn";
 import { PikaIcon } from "@pikaicons/react";
 import { AlertCircleIcon, CheckTickCircleIcon, PinIcon, RefreshIcon } from "@pikaicons/core-free";
 
@@ -12,7 +13,6 @@ import {
   readTallyAuth,
 } from "@/lib/integrations/tally/client";
 import type { TallyStoredAuth } from "@/lib/integrations/tally/types";
-import { cn } from "cn";
 
 export function SettingsTallyPanel({ active = true }: { active?: boolean }) {
   const [auth, setAuth] = React.useState<TallyStoredAuth>(() => readTallyAuth());
@@ -22,8 +22,16 @@ export function SettingsTallyPanel({ active = true }: { active?: boolean }) {
 
   React.useEffect(() => {
     if (!active) return;
+    const hadSavedSession = Boolean(readTallyAuth().tokens?.accessToken);
     void connectTallyWithStoredAuth()
-      .then(setAuth)
+      .then((nextAuth) => {
+        setAuth(nextAuth);
+        if (hadSavedSession && !nextAuth.tokens?.accessToken) {
+          setNotice(
+            "Tally publishing permissions changed. Continue with Tally again to reconnect.",
+          );
+        }
+      })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : "Could not check the Tally connection.");
       });
@@ -59,19 +67,22 @@ export function SettingsTallyPanel({ active = true }: { active?: boolean }) {
           <div className="flex items-center gap-2">
             <PikaIcon
               icon={connected ? CheckTickCircleIcon : PinIcon}
-              className={cn("size-4", connected ? "text-success" : "text-muted-foreground")}
+              className={cn(
+                "size-4 shrink-0",
+                connected ? "text-success" : "text-muted-foreground",
+              )}
               aria-hidden="true"
             />
-            <h3 className="text-sm font-medium text-foreground">
+            <h3 className="font-heading text-sm font-semibold tracking-[-0.01em] text-foreground">
               {connected ? "Connected to Tally" : "Connect Tally"}
             </h3>
           </div>
-          <p className="mt-1 max-w-[62ch] text-xs leading-relaxed text-muted-foreground">
+          <p className="mt-1 max-w-[60ch] text-xs leading-relaxed text-muted-foreground">
             {connected
               ? displayName
                 ? `Signed in as ${displayName}.`
                 : "Your Tally account is connected on this device."
-              : "Sign in once in your browser. Threadboard does not ask for or store an API key."}
+              : "Sign in once in your browser with OAuth. Threadboard does not ask for or store an API key."}
           </p>
         </div>
 
@@ -81,7 +92,7 @@ export function SettingsTallyPanel({ active = true }: { active?: boolean }) {
             variant="outline"
             size="sm"
             onClick={handleDisconnect}
-            className="h-9 shrink-0 text-xs pointer-coarse:min-h-10"
+            className="h-9 shrink-0 cursor-pointer rounded-lg px-3.5 text-xs pointer-coarse:min-h-11"
           >
             Disconnect
           </Button>
@@ -91,52 +102,78 @@ export function SettingsTallyPanel({ active = true }: { active?: boolean }) {
             size="sm"
             disabled={busy}
             onClick={() => void handleConnect()}
-            className="h-9 shrink-0 gap-1.5 rounded-lg bg-brand-purple px-3 text-xs text-brand-purple-foreground hover:bg-brand-purple/90 pointer-coarse:min-h-10"
+            className="h-9 shrink-0 cursor-pointer gap-1.5 rounded-lg bg-brand-purple px-3.5 text-xs font-medium text-brand-purple-foreground transition-colors hover:bg-brand-purple/90 disabled:opacity-55 pointer-coarse:min-h-11"
           >
-            {busy ? (
-              <PikaIcon icon={RefreshIcon} className="size-3.5 animate-spin" aria-hidden="true" />
-            ) : null}
-            Continue with Tally
+            {busy && (
+              <PikaIcon
+                icon={RefreshIcon}
+                className="size-3.5 animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+            )}
+            <span>{busy ? "Redirecting…" : "Continue with Tally"}</span>
           </Button>
         )}
       </div>
 
       <div className="py-5">
-        <h3 className="text-sm font-medium text-foreground">How form sync works</h3>
-        <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-muted-foreground">
-          <li>
-            • Publishing stays local-first: the form definition is stored in the existing database
-            file.
+        <h3 className="font-heading text-sm font-semibold tracking-[-0.01em] text-foreground">
+          How form sync works
+        </h3>
+        <ul className="mt-2.5 space-y-2 text-xs leading-relaxed text-muted-foreground">
+          <li className="flex items-start gap-2.5">
+            <span
+              aria-hidden="true"
+              className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground/55"
+            />
+            <span>Form fields stay local-first inside your existing database file.</span>
           </li>
-          <li>• Tally hosts the public form and stores respondent answers.</li>
-          <li>
-            • Responses are pulled into ordinary database rows; no central Threadboard database is
-            created.
+          <li className="flex items-start gap-2.5">
+            <span
+              aria-hidden="true"
+              className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground/55"
+            />
+            <span>Tally hosts the public share link and embedded respondent form.</span>
+          </li>
+          <li className="flex items-start gap-2.5">
+            <span
+              aria-hidden="true"
+              className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground/55"
+            />
+            <span>
+              Responses sync back into regular database rows with deduplication—no central
+              Threadboard server is involved.
+            </span>
           </li>
         </ul>
       </div>
 
-      {error ? (
-        <div className="flex items-start gap-2 py-4 text-xs text-destructive">
-          <PikaIcon
-            icon={AlertCircleIcon}
-            className="mt-0.5 size-3.5 shrink-0"
-            aria-hidden="true"
-          />
-          <span>{error}</span>
+      {(error || notice) && (
+        <div className="py-4">
+          {error ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs text-destructive"
+            >
+              <PikaIcon
+                icon={AlertCircleIcon}
+                className="mt-0.5 size-3.5 shrink-0"
+                aria-hidden="true"
+              />
+              <span>{error}</span>
+            </div>
+          ) : (
+            <output className="flex items-start gap-2 rounded-lg border border-border bg-surface/65 px-3 py-2.5 text-xs text-foreground/85">
+              <PikaIcon
+                icon={CheckTickCircleIcon}
+                className="mt-0.5 size-3.5 shrink-0 text-success"
+                aria-hidden="true"
+              />
+              <span>{notice}</span>
+            </output>
+          )}
         </div>
-      ) : null}
-
-      {notice ? (
-        <div className="flex items-start gap-2 py-4 text-xs text-success">
-          <PikaIcon
-            icon={CheckTickCircleIcon}
-            className="mt-0.5 size-3.5 shrink-0"
-            aria-hidden="true"
-          />
-          <span>{notice}</span>
-        </div>
-      ) : null}
+      )}
     </div>
   );
 }

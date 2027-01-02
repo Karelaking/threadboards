@@ -7,7 +7,12 @@ export function isTauriRuntime(): boolean {
 }
 
 export function isStaticAppTarget(): boolean {
-  return process.env.NEXT_PUBLIC_BUILD_TARGET === "tauri" || isTauriRuntime();
+  if (process.env.NEXT_PUBLIC_BUILD_TARGET === "tauri" || isTauriRuntime()) return true;
+  if (typeof window === "undefined") return false;
+
+  const protocol = window.location.protocol.toLowerCase();
+  const hostname = window.location.hostname.toLowerCase();
+  return hostname === "tauri.localhost" || (protocol === "tauri:" && hostname === "localhost");
 }
 
 export function isMobileTauri(): boolean {

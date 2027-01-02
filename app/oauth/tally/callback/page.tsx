@@ -1,10 +1,15 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { PikaIcon } from "@pikaicons/react";
 import { AlertCircleIcon, RefreshIcon } from "@pikaicons/core-free";
 
+import { BrandLogo } from "@/components/shared/brand-logo";
+import { buttonVariants } from "@/components/ui/button";
 import { completeTallyOAuth } from "@/lib/integrations/tally/client";
+import { isStaticAppTarget } from "@/lib/platform";
+import { cn } from "cn";
 
 export default function TallyOAuthCallbackPage() {
   const [error, setError] = React.useState<string | null>(null);
@@ -30,40 +35,54 @@ export default function TallyOAuthCallbackPage() {
 
     void completeTallyOAuth(code, state)
       .then(() => {
-        window.location.replace("/");
+        window.location.replace(isStaticAppTarget() ? "/" : "/home");
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : "Could not finish Tally sign-in.");
       });
   }, []);
 
+  const returnHref = isStaticAppTarget() ? "/" : "/home";
+
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md items-center justify-center px-6">
-      <div className="w-full rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
+    <main className="flex min-h-dvh w-full items-center justify-center bg-background px-5 py-12 text-foreground">
+      <div className="flex w-full max-w-sm flex-col items-center gap-5 rounded-xl border border-border bg-card p-6 text-center sm:p-7">
+        <BrandLogo size={28} priority className="size-7 rounded-md ring-border/40" />
+
         {error ? (
           <>
-            <PikaIcon
-              icon={AlertCircleIcon}
-              className="mx-auto size-6 text-destructive"
-              aria-hidden="true"
-            />
-            <h1 className="mt-3 text-base font-semibold text-foreground">
-              Tally connection failed
-            </h1>
-            <p className="mt-2 text-sm text-muted-foreground">{error}</p>
+            <div className="flex flex-col items-center gap-2">
+              <PikaIcon
+                icon={AlertCircleIcon}
+                className="size-5 text-destructive"
+                aria-hidden="true"
+              />
+              <h1 className="font-heading text-base font-semibold tracking-[-0.015em] text-foreground">
+                Tally connection failed
+              </h1>
+              <p className="text-xs leading-relaxed text-muted-foreground">{error}</p>
+            </div>
+            <Link
+              href={returnHref}
+              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-10 px-4")}
+            >
+              Back to workspace
+            </Link>
           </>
         ) : (
-          <>
+          <div className="flex flex-col items-center gap-2">
             <PikaIcon
               icon={RefreshIcon}
-              className="mx-auto size-6 animate-spin text-brand-purple"
+              className="size-5 animate-spin text-brand-purple motion-reduce:animate-none"
               aria-hidden="true"
             />
-            <h1 className="mt-3 text-base font-semibold text-foreground">Connecting to Tally…</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Finish one-time sign-in and return to Threadboard.
+            <h1 className="font-heading text-base font-semibold tracking-[-0.015em] text-foreground">
+              Connecting to Tally…
+            </h1>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Finishing one-time sign-in and returning to Threadboard.
             </p>
-          </>
+          </div>
         )}
       </div>
     </main>

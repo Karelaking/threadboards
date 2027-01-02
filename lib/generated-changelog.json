@@ -1,7 +1,47 @@
 {
-  "generatedAt": "2027-01-02T12:30:51.095Z",
-  "currentVersion": "1.2.2",
+  "generatedAt": "2027-01-02T14:43:49.752Z",
+  "currentVersion": "1.2.3",
   "releases": [
+    {
+      "version": "1.2.3",
+      "tag": "v1.2.3",
+      "date": "2027-01-02",
+      "groups": [
+        {
+          "name": "Features",
+          "items": [
+            {
+              "message": "Add local Tally integration foundation"
+            }
+          ]
+        },
+        {
+          "name": "CI",
+          "items": [
+            {
+              "message": "Fix mobile asset upload in release workflow"
+            }
+          ]
+        },
+        {
+          "name": "Maintenance",
+          "items": [
+            {
+              "scope": "cargo",
+              "message": "Bump mdns-sd from 0.22.1 to 0.23.1 in /desktop"
+            },
+            {
+              "scope": "cargo",
+              "message": "Bump tokio from 1.55.0 to 1.55.1 in /desktop"
+            },
+            {
+              "scope": "cargo",
+              "message": "Bump aes-gcm from 0.10.3 to 0.11.1 in /desktop"
+            }
+          ]
+        }
+      ]
+    },
     {
       "version": "1.2.2",
       "tag": "v1.2.2",
@@ -630,31 +670,6 @@
             {
               "scope": "banners",
               "message": "Add uncropped museum, botanical, space, and vintage cover collections"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "version": "0.2.0",
-      "tag": "v0.2.0",
-      "date": "2026-12-25",
-      "groups": [
-        {
-          "name": "Bug Fixes",
-          "items": [
-            {
-              "scope": "lint",
-              "message": "Replace LayoutProps in RootLayout and remove sync setState in QR effect"
-            }
-          ]
-        },
-        {
-          "name": "CI",
-          "items": [
-            {
-              "scope": "release",
-              "message": "Add automatic SemVer bumping and desktop release workflow"
             }
           ]
         }

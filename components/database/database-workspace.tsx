@@ -1883,6 +1883,27 @@ export function DatabaseWorkspace({
           onSubmitNewRow={(title, preset, body) =>
             handleAddRow(preset, false, title, undefined, body)
           }
+          onImportTallyRows={
+            readOnlyMode
+              ? undefined
+              : (incoming) => {
+                  onChangeDoc((prev) => {
+                    const seen = new Set(
+                      prev.rows
+                        .map((r) => r.tallySource?.submissionId)
+                        .filter((id): id is string => Boolean(id)),
+                    );
+                    const fresh = incoming.filter((r) => {
+                      const id = r.tallySource?.submissionId;
+                      if (!id || seen.has(id)) return false;
+                      seen.add(id);
+                      return true;
+                    });
+                    if (fresh.length === 0) return prev;
+                    return { ...prev, rows: [...prev.rows, ...fresh] };
+                  });
+                }
+          }
           onOpenRow={(id) => setPeekRowId(id)}
         />
       )}

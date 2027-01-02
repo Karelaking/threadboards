@@ -82,6 +82,12 @@ import {
   type ModusDatabaseDoc,
 } from "@/lib/modus-db";
 import { sanitizeVaultUrl } from "@/lib/utils";
+import { FormDocBuilder } from "@/components/database/form/form-doc-builder";
+import {
+  FormTallyQuickActions,
+  FormTallyShareCard,
+  useTallyFormActions,
+} from "@/components/database/form/form-tally-share-card";
 import type { VaultFileRecord } from "@/lib/modus-vault";
 
 import {
@@ -113,6 +119,7 @@ export interface DbFormViewProps {
     preset: Record<string, DbPropValue>,
     body?: string,
   ) => DbRow | void;
+  onImportTallyRows?: (rows: DbRow[]) => void;
   onOpenRow?: (rowId: string) => void;
 }
 
@@ -125,10 +132,14 @@ export function DbFormView({
   onUpdateProperty,
   onAddProperty,
   onSubmitNewRow,
+  onImportTallyRows,
   onOpenRow,
 }: DbFormViewProps) {
-  const [activeTab, setActiveTab] = React.useState<"fill" | "build" | "responses">("fill");
+  const [activeTab, setActiveTab] = React.useState<"fill" | "build" | "responses">(() =>
+    onUpdateView && doc.rows.length === 0 ? "build" : "fill",
+  );
   const [expandedFieldId, setExpandedFieldId] = React.useState<string | null>(null);
+  const advancedDetailsRef = React.useRef<HTMLDetailsElement | null>(null);
   const [newFieldTypeKey, setNewFieldTypeKey] = React.useState("text");
   const [newFieldName, setNewFieldName] = React.useState("");
   const [optionDrafts, setOptionDrafts] = React.useState<Record<string, string>>({});
@@ -245,6 +256,15 @@ export function DbFormView({
     },
     [formConfig, onUpdateView],
   );
+
+  const tallyActions = useTallyFormActions({
+    doc,
+    view,
+    formConfig,
+    updateFormConfig,
+    onImportTallyRows,
+    onLiveStatus: setLiveStatus,
+  });
 
   const updateFields = React.useCallback(
     (fields: DbFormField[]) => {
@@ -498,14 +518,14 @@ export function DbFormView({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList>
+            {onUpdateView && (
+              <TabsTrigger value="build" className="px-2.5">
+                Edit
+              </TabsTrigger>
+            )}
             <TabsTrigger value="fill" className="px-2.5">
               Fill
             </TabsTrigger>
-            {onUpdateView && (
-              <TabsTrigger value="build" className="px-2.5">
-                Build
-              </TabsTrigger>
-            )}
             <TabsTrigger value="responses" className="px-2.5">
               Responses
               <Badge variant="secondary" className="ms-1 px-1.5 py-0 text-[10px] tabular-nums">
@@ -514,7 +534,8 @@ export function DbFormView({
             </TabsTrigger>
           </TabsList>
 
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
+            <FormTallyQuickActions actions={tallyActions} />
             {isClosed ? (
               <Badge variant="outline" className="gap-1.5 text-muted-foreground">
                 <PikaIcon icon={LockCloseIcon} className="size-3" aria-hidden="true" />
@@ -1363,716 +1384,796 @@ export function DbFormView({
 
         {/* ==================== BUILD TAB ==================== */}
         {onUpdateView && (
-          <TabsContent value="build" className="flex flex-col gap-4 pt-2">
-            {/* Header & Theme */}
-            <Card className="[--card-spacing:--spacing(4)] sm:[--card-spacing:--spacing(5)]">
-              <CardHeader className="border-b border-border/70">
-                <CardTitle className="text-base">Form header</CardTitle>
-                <CardDescription>Customize the heading, intro, and accent bar.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <FieldGroup className="gap-4">
-                  <Field>
-                    <FieldLabel htmlFor="builder-form-title">Title</FieldLabel>
-                    <Input
-                      id="builder-form-title"
-                      value={formConfig.title ?? ""}
-                      onChange={(e) => updateFormConfig({ title: e.target.value })}
-                      placeholder={`${doc.title} Form`}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="builder-form-desc">Description</FieldLabel>
-                    <Textarea
-                      id="builder-form-desc"
-                      value={formConfig.description ?? ""}
-                      onChange={(e) => updateFormConfig({ description: e.target.value })}
-                      placeholder="Explain what this form collects and how responses are used…"
-                      className="min-h-16"
-                    />
-                  </Field>
-                  <Field orientation="horizontal" className="flex-wrap justify-between gap-2">
-                    <FieldLabel>Accent color</FieldLabel>
-                    <ToggleGroup
-                      value={[accent]}
-                      onValueChange={(next) => {
-                        const chosen = next[0] as DbFormAccent | undefined;
-                        if (chosen) updateFormConfig({ accent: chosen });
-                      }}
-                      spacing={1}
-                      aria-label="Form accent color"
-                    >
-                      {ACCENT_OPTIONS.map((opt) => (
-                        <ToggleGroupItem
-                          key={opt.value}
-                          value={opt.value}
-                          size="sm"
-                          title={opt.label}
-                          aria-label={opt.label}
-                          className="gap-1.5 text-xs aria-pressed:ring-1 aria-pressed:ring-border"
+          <TabsContent value="build" className="flex flex-col gap-5 pt-2">
+            <div className="mx-auto w-full max-w-[44rem]">
+              <FormTallyShareCard
+                actions={tallyActions}
+                canSyncResponses={Boolean(onImportTallyRows)}
+              />
+            </div>
+
+            <FormDocBuilder
+              docTitle={doc.title}
+              formConfig={formConfig}
+              configuredFields={configuredFields}
+              unconfiguredProps={missingCandidateProps}
+              propsById={propsById}
+              accentIndicatorVar={accentIndicatorVar}
+              onUpdateFormConfig={updateFormConfig}
+              onUpdateFields={updateFields}
+              onUpdateField={updateField}
+              onUpdateProperty={onUpdateProperty}
+              onAddProperty={onAddProperty}
+              onExpandAdvanced={(propId) => {
+                setExpandedFieldId(propId);
+                if (advancedDetailsRef.current) {
+                  advancedDetailsRef.current.open = true;
+                }
+                window.setTimeout(() => {
+                  document
+                    .getElementById(`b-label-${propId}`)
+                    ?.scrollIntoView({ behavior: "smooth", block: "center" });
+                }, 40);
+              }}
+            />
+
+            <details
+              ref={advancedDetailsRef}
+              className="group/adv mx-auto w-full max-w-[44rem] rounded-xl border border-border bg-card"
+            >
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+                <span>Advanced validation, conditional logic &amp; theme</span>
+                <PikaIcon
+                  icon={ChevronDownIcon}
+                  className="size-4 transition-transform group-open/adv:rotate-180"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div className="flex flex-col gap-4 border-t border-border/70 p-4">
+                {/* Header & Theme */}
+                <Card className="[--card-spacing:--spacing(4)] sm:[--card-spacing:--spacing(5)]">
+                  <CardHeader className="border-b border-border/70">
+                    <CardTitle className="text-base">Form header</CardTitle>
+                    <CardDescription>Customize the heading, intro, and accent bar.</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <FieldGroup className="gap-4">
+                      <Field>
+                        <FieldLabel htmlFor="builder-form-title">Title</FieldLabel>
+                        <Input
+                          id="builder-form-title"
+                          value={formConfig.title ?? ""}
+                          onChange={(e) => updateFormConfig({ title: e.target.value })}
+                          placeholder={`${doc.title} Form`}
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="builder-form-desc">Description</FieldLabel>
+                        <Textarea
+                          id="builder-form-desc"
+                          value={formConfig.description ?? ""}
+                          onChange={(e) => updateFormConfig({ description: e.target.value })}
+                          placeholder="Explain what this form collects and how responses are used…"
+                          className="min-h-16"
+                        />
+                      </Field>
+                      <Field orientation="horizontal" className="flex-wrap justify-between gap-2">
+                        <FieldLabel>Accent color</FieldLabel>
+                        <ToggleGroup
+                          value={[accent]}
+                          onValueChange={(next) => {
+                            const chosen = next[0] as DbFormAccent | undefined;
+                            if (chosen) updateFormConfig({ accent: chosen });
+                          }}
+                          spacing={1}
+                          aria-label="Form accent color"
                         >
-                          <span
-                            aria-hidden="true"
-                            className="size-2.5 rounded-full ring-1 ring-foreground/15"
-                            style={{ backgroundColor: opt.colorVar }}
-                          />
-                          <span className="hidden sm:inline">{opt.label}</span>
-                        </ToggleGroupItem>
-                      ))}
-                    </ToggleGroup>
-                  </Field>
-                </FieldGroup>
-              </CardContent>
-            </Card>
-
-            {/* Fields Builder */}
-            <Card className="gap-0 pb-0 [--card-spacing:--spacing(4)] sm:[--card-spacing:--spacing(5)]">
-              <CardHeader className="border-b border-border/70 pb-(--card-spacing)">
-                <div className="flex items-center gap-2">
-                  <CardTitle className="text-base">Fields</CardTitle>
-                  <Badge variant="secondary" className="px-1.5 py-0 text-[10px] tabular-nums">
-                    {configuredFields.length}
-                  </Badge>
-                </div>
-                <CardDescription>
-                  Reorder, customize validation, edit choices, and add conditional visibility.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col p-0">
-                <div className="divide-y divide-border/70">
-                  {configuredFields.map((field, idx) => {
-                    const prop = propsById.get(field.prop);
-                    if (!prop) return null;
-                    const isExpanded = expandedFieldId === field.prop;
-                    const otherProps = candidateProps.filter((p) => p.id !== prop.id);
-                    const invalidRegex =
-                      Boolean(field.pattern?.trim()) && compileSafeRegex(field.pattern) === null;
-                    const supportsLength =
-                      prop.type === "title" ||
-                      prop.type === "text" ||
-                      prop.type === "email" ||
-                      prop.type === "url" ||
-                      prop.type === "phone";
-                    const supportsOptions = isOptionProp(prop.type);
-
-                    return (
-                      <div
-                        key={field.prop}
-                        className={cn(
-                          "flex flex-col transition-colors",
-                          isExpanded && "bg-muted/20",
-                          field.hidden && "opacity-70",
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-2 px-(--card-spacing) py-2.5">
-                          <button
-                            type="button"
-                            onClick={() => setExpandedFieldId(isExpanded ? null : field.prop)}
-                            aria-expanded={isExpanded}
-                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring"
-                          >
-                            <PikaIcon
-                              icon={isExpanded ? ChevronUpIcon : ChevronDownIcon}
-                              className="size-4 shrink-0 text-muted-foreground"
-                              aria-hidden="true"
-                            />
-                            <span className="truncate font-medium text-foreground">
-                              {field.label?.trim() || prop.name}
-                            </span>
-                            <Badge variant="outline" className="hidden text-[10px] sm:inline-flex">
-                              {DB_PROP_LABELS[prop.type]}
-                            </Badge>
-                            {field.required && (
-                              <Badge variant="secondary" className="text-[10px]">
-                                Required
-                              </Badge>
-                            )}
-                            {field.hidden && (
-                              <Badge variant="outline" className="text-[10px]">
-                                Hidden
-                              </Badge>
-                            )}
-                            {field.showIf && (
-                              <Badge variant="outline" className="text-[10px]">
-                                Conditional
-                              </Badge>
-                            )}
-                          </button>
-
-                          <div className="flex shrink-0 items-center gap-0.5">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              aria-label={`Move ${prop.name} up`}
-                              disabled={idx === 0}
-                              onClick={() => {
-                                const next = [...configuredFields];
-                                [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                                updateFields(next);
-                              }}
+                          {ACCENT_OPTIONS.map((opt) => (
+                            <ToggleGroupItem
+                              key={opt.value}
+                              value={opt.value}
+                              size="sm"
+                              title={opt.label}
+                              aria-label={opt.label}
+                              className="gap-1.5 text-xs aria-pressed:ring-1 aria-pressed:ring-border"
                             >
-                              <PikaIcon icon={ArrowUpIcon} aria-hidden="true" />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              aria-label={`Move ${prop.name} down`}
-                              disabled={idx === configuredFields.length - 1}
-                              onClick={() => {
-                                const next = [...configuredFields];
-                                [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
-                                updateFields(next);
-                              }}
-                            >
-                              <PikaIcon icon={ArrowDownIcon} aria-hidden="true" />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              aria-label={field.hidden ? `Show ${prop.name}` : `Hide ${prop.name}`}
-                              onClick={() => updateField(field.prop, { hidden: !field.hidden })}
-                            >
-                              <PikaIcon
-                                icon={field.hidden ? EyeOffIcon : EyeOnIcon}
+                              <span
                                 aria-hidden="true"
+                                className="size-2.5 rounded-full ring-1 ring-foreground/15"
+                                style={{ backgroundColor: opt.colorVar }}
                               />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              aria-label={`Remove ${prop.name} from form`}
-                              onClick={() =>
-                                updateFields(configuredFields.filter((f) => f.prop !== field.prop))
-                              }
-                              className="hover:text-destructive"
-                            >
-                              <PikaIcon icon={MultipleCrossCancelIcon} aria-hidden="true" />
-                            </Button>
-                          </div>
-                        </div>
+                              <span className="hidden sm:inline">{opt.label}</span>
+                            </ToggleGroupItem>
+                          ))}
+                        </ToggleGroup>
+                      </Field>
+                    </FieldGroup>
+                  </CardContent>
+                </Card>
 
-                        {isExpanded && (
-                          <div className="flex flex-col gap-4 border-t border-border/60 bg-background/60 px-(--card-spacing) py-4">
-                            <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                              <Field>
-                                <FieldLabel htmlFor={`b-label-${prop.id}`}>Custom label</FieldLabel>
-                                <Input
-                                  id={`b-label-${prop.id}`}
-                                  value={field.label ?? ""}
-                                  onChange={(e) =>
-                                    updateField(field.prop, { label: e.target.value })
-                                  }
-                                  placeholder={prop.name}
+                {/* Fields Builder */}
+                <Card className="gap-0 pb-0 [--card-spacing:--spacing(4)] sm:[--card-spacing:--spacing(5)]">
+                  <CardHeader className="border-b border-border/70 pb-(--card-spacing)">
+                    <div className="flex items-center gap-2">
+                      <CardTitle className="text-base">Fields</CardTitle>
+                      <Badge variant="secondary" className="px-1.5 py-0 text-[10px] tabular-nums">
+                        {configuredFields.length}
+                      </Badge>
+                    </div>
+                    <CardDescription>
+                      Reorder, customize validation, edit choices, and add conditional visibility.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="flex flex-col p-0">
+                    <div className="divide-y divide-border/70">
+                      {configuredFields.map((field, idx) => {
+                        const prop = propsById.get(field.prop);
+                        if (!prop) return null;
+                        const isExpanded = expandedFieldId === field.prop;
+                        const otherProps = candidateProps.filter((p) => p.id !== prop.id);
+                        const invalidRegex =
+                          Boolean(field.pattern?.trim()) &&
+                          compileSafeRegex(field.pattern) === null;
+                        const supportsLength =
+                          prop.type === "title" ||
+                          prop.type === "text" ||
+                          prop.type === "email" ||
+                          prop.type === "url" ||
+                          prop.type === "phone";
+                        const supportsOptions = isOptionProp(prop.type);
+
+                        return (
+                          <div
+                            key={field.prop}
+                            className={cn(
+                              "flex flex-col transition-colors",
+                              isExpanded && "bg-muted/20",
+                              field.hidden && "opacity-70",
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2 px-(--card-spacing) py-2.5">
+                              <button
+                                type="button"
+                                onClick={() => setExpandedFieldId(isExpanded ? null : field.prop)}
+                                aria-expanded={isExpanded}
+                                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring"
+                              >
+                                <PikaIcon
+                                  icon={isExpanded ? ChevronUpIcon : ChevronDownIcon}
+                                  className="size-4 shrink-0 text-muted-foreground"
+                                  aria-hidden="true"
                                 />
-                              </Field>
-                              <Field>
-                                <FieldLabel htmlFor={`b-ph-${prop.id}`}>Placeholder</FieldLabel>
-                                <Input
-                                  id={`b-ph-${prop.id}`}
-                                  value={field.placeholder ?? ""}
-                                  onChange={(e) =>
-                                    updateField(field.prop, { placeholder: e.target.value })
-                                  }
-                                  placeholder="Example text…"
-                                />
-                              </Field>
-                              <Field className="sm:col-span-2">
-                                <FieldLabel htmlFor={`b-desc-${prop.id}`}>Helper text</FieldLabel>
-                                <Input
-                                  id={`b-desc-${prop.id}`}
-                                  value={field.description ?? ""}
-                                  onChange={(e) =>
-                                    updateField(field.prop, { description: e.target.value })
-                                  }
-                                  placeholder="Guidance shown above the input…"
-                                />
-                              </Field>
-                              {prop.type !== "person" &&
-                                prop.type !== "files" &&
-                                prop.type !== "relation" && (
-                                  <Field className="sm:col-span-2">
-                                    <FieldLabel htmlFor={`b-def-${prop.id}`}>
-                                      Default value
-                                    </FieldLabel>
-                                    {prop.type === "checkbox" ? (
-                                      <NativeSelect
-                                        id={`b-def-${prop.id}`}
-                                        value={field.defaultValue ?? "false"}
-                                        onChange={(e) =>
-                                          updateField(field.prop, { defaultValue: e.target.value })
-                                        }
-                                        className="w-full"
-                                      >
-                                        <NativeSelectOption value="false">
-                                          Unchecked
-                                        </NativeSelectOption>
-                                        <NativeSelectOption value="true">
-                                          Checked
-                                        </NativeSelectOption>
-                                      </NativeSelect>
-                                    ) : prop.type === "select" || prop.type === "status" ? (
-                                      <NativeSelect
-                                        id={`b-def-${prop.id}`}
-                                        value={field.defaultValue ?? ""}
-                                        onChange={(e) =>
-                                          updateField(field.prop, { defaultValue: e.target.value })
-                                        }
-                                        className="w-full"
-                                      >
-                                        <NativeSelectOption value="">None</NativeSelectOption>
-                                        {(prop.options ?? []).map((opt) => (
-                                          <NativeSelectOption key={opt.id} value={opt.id}>
-                                            {opt.name}
-                                          </NativeSelectOption>
-                                        ))}
-                                      </NativeSelect>
-                                    ) : (
-                                      <Input
-                                        id={`b-def-${prop.id}`}
-                                        value={field.defaultValue ?? ""}
-                                        onChange={(e) =>
-                                          updateField(field.prop, { defaultValue: e.target.value })
-                                        }
-                                        placeholder={
-                                          prop.type === "multi_select"
-                                            ? "Comma-separated option IDs"
-                                            : "Pre-filled value…"
-                                        }
-                                      />
-                                    )}
-                                  </Field>
+                                <span className="truncate font-medium text-foreground">
+                                  {field.label?.trim() || prop.name}
+                                </span>
+                                <Badge
+                                  variant="outline"
+                                  className="hidden text-[10px] sm:inline-flex"
+                                >
+                                  {DB_PROP_LABELS[prop.type]}
+                                </Badge>
+                                {field.required && (
+                                  <Badge variant="secondary" className="text-[10px]">
+                                    Required
+                                  </Badge>
                                 )}
-                            </FieldGroup>
+                                {field.hidden && (
+                                  <Badge variant="outline" className="text-[10px]">
+                                    Hidden
+                                  </Badge>
+                                )}
+                                {field.showIf && (
+                                  <Badge variant="outline" className="text-[10px]">
+                                    Conditional
+                                  </Badge>
+                                )}
+                              </button>
 
-                            {/* Switches & Layout */}
-                            <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-border/60 pt-3">
-                              <Field orientation="horizontal" className="w-fit items-center gap-2">
-                                <Switch
-                                  id={`b-req-${prop.id}`}
-                                  size="sm"
-                                  checked={Boolean(field.required)}
-                                  onCheckedChange={(c) =>
-                                    updateField(field.prop, { required: Boolean(c) })
-                                  }
-                                />
-                                <FieldLabel htmlFor={`b-req-${prop.id}`} className="cursor-pointer">
-                                  Required
-                                </FieldLabel>
-                              </Field>
-
-                              {(prop.type === "text" || prop.type === "title") && (
-                                <Field
-                                  orientation="horizontal"
-                                  className="w-fit items-center gap-2"
-                                >
-                                  <Switch
-                                    id={`b-ml-${prop.id}`}
-                                    size="sm"
-                                    checked={Boolean(field.multiline)}
-                                    onCheckedChange={(c) =>
-                                      updateField(field.prop, { multiline: Boolean(c) })
-                                    }
-                                  />
-                                  <FieldLabel
-                                    htmlFor={`b-ml-${prop.id}`}
-                                    className="cursor-pointer"
-                                  >
-                                    Multi-line
-                                  </FieldLabel>
-                                </Field>
-                              )}
-
-                              <div className="ms-auto flex items-center gap-2 text-xs">
-                                <span className="text-muted-foreground">Width</span>
-                                <ToggleGroup
-                                  value={[field.width ?? "full"]}
-                                  onValueChange={(next) => {
-                                    const w = next[0] as "full" | "half" | undefined;
-                                    if (w) updateField(field.prop, { width: w });
+                              <div className="flex shrink-0 items-center gap-0.5">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  aria-label={`Move ${prop.name} up`}
+                                  disabled={idx === 0}
+                                  onClick={() => {
+                                    const next = [...configuredFields];
+                                    [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                    updateFields(next);
                                   }}
-                                  spacing={1}
-                                  aria-label={`${prop.name} field width`}
                                 >
-                                  <ToggleGroupItem value="full" size="sm" className="text-xs">
-                                    Full
-                                  </ToggleGroupItem>
-                                  <ToggleGroupItem value="half" size="sm" className="text-xs">
-                                    Half
-                                  </ToggleGroupItem>
-                                </ToggleGroup>
+                                  <PikaIcon icon={ArrowUpIcon} aria-hidden="true" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  aria-label={`Move ${prop.name} down`}
+                                  disabled={idx === configuredFields.length - 1}
+                                  onClick={() => {
+                                    const next = [...configuredFields];
+                                    [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                                    updateFields(next);
+                                  }}
+                                >
+                                  <PikaIcon icon={ArrowDownIcon} aria-hidden="true" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  aria-label={
+                                    field.hidden ? `Show ${prop.name}` : `Hide ${prop.name}`
+                                  }
+                                  onClick={() => updateField(field.prop, { hidden: !field.hidden })}
+                                >
+                                  <PikaIcon
+                                    icon={field.hidden ? EyeOffIcon : EyeOnIcon}
+                                    aria-hidden="true"
+                                  />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  aria-label={`Remove ${prop.name} from form`}
+                                  onClick={() =>
+                                    updateFields(
+                                      configuredFields.filter((f) => f.prop !== field.prop),
+                                    )
+                                  }
+                                  className="hover:text-destructive"
+                                >
+                                  <PikaIcon icon={MultipleCrossCancelIcon} aria-hidden="true" />
+                                </Button>
                               </div>
                             </div>
 
-                            {/* Validation constraints */}
-                            {(supportsLength || prop.type === "number") && (
-                              <FieldGroup className="grid grid-cols-1 gap-3 border-t border-border/60 pt-3 sm:grid-cols-3">
-                                {supportsLength && (
-                                  <>
-                                    <Field>
-                                      <FieldLabel htmlFor={`b-minl-${prop.id}`}>
-                                        Min length
-                                      </FieldLabel>
-                                      <Input
-                                        id={`b-minl-${prop.id}`}
-                                        type="number"
-                                        min={0}
-                                        value={field.minLength ?? ""}
-                                        onChange={(e) =>
-                                          updateField(field.prop, {
-                                            minLength: e.target.value
-                                              ? Math.max(0, Number(e.target.value))
-                                              : undefined,
-                                          })
-                                        }
-                                      />
-                                    </Field>
-                                    <Field>
-                                      <FieldLabel htmlFor={`b-maxl-${prop.id}`}>
-                                        Max length
-                                      </FieldLabel>
-                                      <Input
-                                        id={`b-maxl-${prop.id}`}
-                                        type="number"
-                                        min={1}
-                                        value={field.maxLength ?? ""}
-                                        onChange={(e) =>
-                                          updateField(field.prop, {
-                                            maxLength: e.target.value
-                                              ? Math.max(1, Number(e.target.value))
-                                              : undefined,
-                                          })
-                                        }
-                                      />
-                                    </Field>
-                                    <Field data-invalid={invalidRegex || undefined}>
-                                      <FieldLabel htmlFor={`b-pat-${prop.id}`}>
-                                        Regex pattern
-                                      </FieldLabel>
-                                      <Input
-                                        id={`b-pat-${prop.id}`}
-                                        value={field.pattern ?? ""}
-                                        onChange={(e) =>
-                                          updateField(field.prop, { pattern: e.target.value })
-                                        }
-                                        placeholder="e.g. ^[A-Z]{2}\\d+$"
-                                        aria-invalid={invalidRegex || undefined}
-                                      />
-                                      {invalidRegex && (
-                                        <FieldError>Invalid regular expression.</FieldError>
-                                      )}
-                                    </Field>
-                                    {field.pattern && (
-                                      <Field className="sm:col-span-3">
-                                        <FieldLabel htmlFor={`b-patm-${prop.id}`}>
-                                          Pattern error message
+                            {isExpanded && (
+                              <div className="flex flex-col gap-4 border-t border-border/60 bg-background/60 px-(--card-spacing) py-4">
+                                <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                  <Field>
+                                    <FieldLabel htmlFor={`b-label-${prop.id}`}>
+                                      Custom label
+                                    </FieldLabel>
+                                    <Input
+                                      id={`b-label-${prop.id}`}
+                                      value={field.label ?? ""}
+                                      onChange={(e) =>
+                                        updateField(field.prop, { label: e.target.value })
+                                      }
+                                      placeholder={prop.name}
+                                    />
+                                  </Field>
+                                  <Field>
+                                    <FieldLabel htmlFor={`b-ph-${prop.id}`}>Placeholder</FieldLabel>
+                                    <Input
+                                      id={`b-ph-${prop.id}`}
+                                      value={field.placeholder ?? ""}
+                                      onChange={(e) =>
+                                        updateField(field.prop, { placeholder: e.target.value })
+                                      }
+                                      placeholder="Example text…"
+                                    />
+                                  </Field>
+                                  <Field className="sm:col-span-2">
+                                    <FieldLabel htmlFor={`b-desc-${prop.id}`}>
+                                      Helper text
+                                    </FieldLabel>
+                                    <Input
+                                      id={`b-desc-${prop.id}`}
+                                      value={field.description ?? ""}
+                                      onChange={(e) =>
+                                        updateField(field.prop, { description: e.target.value })
+                                      }
+                                      placeholder="Guidance shown above the input…"
+                                    />
+                                  </Field>
+                                  {prop.type !== "person" &&
+                                    prop.type !== "files" &&
+                                    prop.type !== "relation" && (
+                                      <Field className="sm:col-span-2">
+                                        <FieldLabel htmlFor={`b-def-${prop.id}`}>
+                                          Default value
                                         </FieldLabel>
-                                        <Input
-                                          id={`b-patm-${prop.id}`}
-                                          value={field.patternMessage ?? ""}
-                                          onChange={(e) =>
-                                            updateField(field.prop, {
-                                              patternMessage: e.target.value,
-                                            })
-                                          }
-                                          placeholder="Explain the expected format…"
-                                        />
+                                        {prop.type === "checkbox" ? (
+                                          <NativeSelect
+                                            id={`b-def-${prop.id}`}
+                                            value={field.defaultValue ?? "false"}
+                                            onChange={(e) =>
+                                              updateField(field.prop, {
+                                                defaultValue: e.target.value,
+                                              })
+                                            }
+                                            className="w-full"
+                                          >
+                                            <NativeSelectOption value="false">
+                                              Unchecked
+                                            </NativeSelectOption>
+                                            <NativeSelectOption value="true">
+                                              Checked
+                                            </NativeSelectOption>
+                                          </NativeSelect>
+                                        ) : prop.type === "select" || prop.type === "status" ? (
+                                          <NativeSelect
+                                            id={`b-def-${prop.id}`}
+                                            value={field.defaultValue ?? ""}
+                                            onChange={(e) =>
+                                              updateField(field.prop, {
+                                                defaultValue: e.target.value,
+                                              })
+                                            }
+                                            className="w-full"
+                                          >
+                                            <NativeSelectOption value="">None</NativeSelectOption>
+                                            {(prop.options ?? []).map((opt) => (
+                                              <NativeSelectOption key={opt.id} value={opt.id}>
+                                                {opt.name}
+                                              </NativeSelectOption>
+                                            ))}
+                                          </NativeSelect>
+                                        ) : (
+                                          <Input
+                                            id={`b-def-${prop.id}`}
+                                            value={field.defaultValue ?? ""}
+                                            onChange={(e) =>
+                                              updateField(field.prop, {
+                                                defaultValue: e.target.value,
+                                              })
+                                            }
+                                            placeholder={
+                                              prop.type === "multi_select"
+                                                ? "Comma-separated option IDs"
+                                                : "Pre-filled value…"
+                                            }
+                                          />
+                                        )}
                                       </Field>
                                     )}
-                                  </>
-                                )}
-                                {prop.type === "number" && (
-                                  <>
-                                    <Field>
-                                      <FieldLabel htmlFor={`b-min-${prop.id}`}>
-                                        Min value
-                                      </FieldLabel>
-                                      <Input
-                                        id={`b-min-${prop.id}`}
-                                        type="number"
-                                        value={field.min ?? ""}
-                                        onChange={(e) =>
-                                          updateField(field.prop, {
-                                            min:
-                                              e.target.value !== ""
-                                                ? Number(e.target.value)
-                                                : undefined,
-                                          })
-                                        }
-                                      />
-                                    </Field>
-                                    <Field>
-                                      <FieldLabel htmlFor={`b-max-${prop.id}`}>
-                                        Max value
-                                      </FieldLabel>
-                                      <Input
-                                        id={`b-max-${prop.id}`}
-                                        type="number"
-                                        value={field.max ?? ""}
-                                        onChange={(e) =>
-                                          updateField(field.prop, {
-                                            max:
-                                              e.target.value !== ""
-                                                ? Number(e.target.value)
-                                                : undefined,
-                                          })
-                                        }
-                                      />
-                                    </Field>
-                                    <Field>
-                                      <FieldLabel htmlFor={`b-step-${prop.id}`}>Step</FieldLabel>
-                                      <Input
-                                        id={`b-step-${prop.id}`}
-                                        type="number"
-                                        min={0.001}
-                                        step="any"
-                                        value={field.step ?? ""}
-                                        onChange={(e) =>
-                                          updateField(field.prop, {
-                                            step:
-                                              e.target.value !== "" && Number(e.target.value) > 0
-                                                ? Number(e.target.value)
-                                                : undefined,
-                                          })
-                                        }
-                                        placeholder="1"
-                                      />
-                                    </Field>
-                                  </>
-                                )}
-                              </FieldGroup>
-                            )}
+                                </FieldGroup>
 
-                            {/* Inline Options Editor for select / multi_select / status */}
-                            {supportsOptions && onUpdateProperty && (
-                              <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
-                                <span className="text-xs font-medium text-foreground">Choices</span>
-                                <div className="flex flex-col gap-1.5">
-                                  {(prop.options ?? []).map((opt) => (
-                                    <div key={opt.id} className="flex items-center gap-2">
-                                      <Input
-                                        value={opt.name}
-                                        aria-label={`Option ${opt.name}`}
-                                        onChange={(e) =>
-                                          handleRenameOption(prop, opt.id, e.target.value)
+                                {/* Switches & Layout */}
+                                <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-border/60 pt-3">
+                                  <Field
+                                    orientation="horizontal"
+                                    className="w-fit items-center gap-2"
+                                  >
+                                    <Switch
+                                      id={`b-req-${prop.id}`}
+                                      size="sm"
+                                      checked={Boolean(field.required)}
+                                      onCheckedChange={(c) =>
+                                        updateField(field.prop, { required: Boolean(c) })
+                                      }
+                                    />
+                                    <FieldLabel
+                                      htmlFor={`b-req-${prop.id}`}
+                                      className="cursor-pointer"
+                                    >
+                                      Required
+                                    </FieldLabel>
+                                  </Field>
+
+                                  {(prop.type === "text" || prop.type === "title") && (
+                                    <Field
+                                      orientation="horizontal"
+                                      className="w-fit items-center gap-2"
+                                    >
+                                      <Switch
+                                        id={`b-ml-${prop.id}`}
+                                        size="sm"
+                                        checked={Boolean(field.multiline)}
+                                        onCheckedChange={(c) =>
+                                          updateField(field.prop, { multiline: Boolean(c) })
                                         }
+                                      />
+                                      <FieldLabel
+                                        htmlFor={`b-ml-${prop.id}`}
+                                        className="cursor-pointer"
+                                      >
+                                        Multi-line
+                                      </FieldLabel>
+                                    </Field>
+                                  )}
+
+                                  <div className="ms-auto flex items-center gap-2 text-xs">
+                                    <span className="text-muted-foreground">Width</span>
+                                    <ToggleGroup
+                                      value={[field.width ?? "full"]}
+                                      onValueChange={(next) => {
+                                        const w = next[0] as "full" | "half" | undefined;
+                                        if (w) updateField(field.prop, { width: w });
+                                      }}
+                                      spacing={1}
+                                      aria-label={`${prop.name} field width`}
+                                    >
+                                      <ToggleGroupItem value="full" size="sm" className="text-xs">
+                                        Full
+                                      </ToggleGroupItem>
+                                      <ToggleGroupItem value="half" size="sm" className="text-xs">
+                                        Half
+                                      </ToggleGroupItem>
+                                    </ToggleGroup>
+                                  </div>
+                                </div>
+
+                                {/* Validation constraints */}
+                                {(supportsLength || prop.type === "number") && (
+                                  <FieldGroup className="grid grid-cols-1 gap-3 border-t border-border/60 pt-3 sm:grid-cols-3">
+                                    {supportsLength && (
+                                      <>
+                                        <Field>
+                                          <FieldLabel htmlFor={`b-minl-${prop.id}`}>
+                                            Min length
+                                          </FieldLabel>
+                                          <Input
+                                            id={`b-minl-${prop.id}`}
+                                            type="number"
+                                            min={0}
+                                            value={field.minLength ?? ""}
+                                            onChange={(e) =>
+                                              updateField(field.prop, {
+                                                minLength: e.target.value
+                                                  ? Math.max(0, Number(e.target.value))
+                                                  : undefined,
+                                              })
+                                            }
+                                          />
+                                        </Field>
+                                        <Field>
+                                          <FieldLabel htmlFor={`b-maxl-${prop.id}`}>
+                                            Max length
+                                          </FieldLabel>
+                                          <Input
+                                            id={`b-maxl-${prop.id}`}
+                                            type="number"
+                                            min={1}
+                                            value={field.maxLength ?? ""}
+                                            onChange={(e) =>
+                                              updateField(field.prop, {
+                                                maxLength: e.target.value
+                                                  ? Math.max(1, Number(e.target.value))
+                                                  : undefined,
+                                              })
+                                            }
+                                          />
+                                        </Field>
+                                        <Field data-invalid={invalidRegex || undefined}>
+                                          <FieldLabel htmlFor={`b-pat-${prop.id}`}>
+                                            Regex pattern
+                                          </FieldLabel>
+                                          <Input
+                                            id={`b-pat-${prop.id}`}
+                                            value={field.pattern ?? ""}
+                                            onChange={(e) =>
+                                              updateField(field.prop, { pattern: e.target.value })
+                                            }
+                                            placeholder="e.g. ^[A-Z]{2}\\d+$"
+                                            aria-invalid={invalidRegex || undefined}
+                                          />
+                                          {invalidRegex && (
+                                            <FieldError>Invalid regular expression.</FieldError>
+                                          )}
+                                        </Field>
+                                        {field.pattern && (
+                                          <Field className="sm:col-span-3">
+                                            <FieldLabel htmlFor={`b-patm-${prop.id}`}>
+                                              Pattern error message
+                                            </FieldLabel>
+                                            <Input
+                                              id={`b-patm-${prop.id}`}
+                                              value={field.patternMessage ?? ""}
+                                              onChange={(e) =>
+                                                updateField(field.prop, {
+                                                  patternMessage: e.target.value,
+                                                })
+                                              }
+                                              placeholder="Explain the expected format…"
+                                            />
+                                          </Field>
+                                        )}
+                                      </>
+                                    )}
+                                    {prop.type === "number" && (
+                                      <>
+                                        <Field>
+                                          <FieldLabel htmlFor={`b-min-${prop.id}`}>
+                                            Min value
+                                          </FieldLabel>
+                                          <Input
+                                            id={`b-min-${prop.id}`}
+                                            type="number"
+                                            value={field.min ?? ""}
+                                            onChange={(e) =>
+                                              updateField(field.prop, {
+                                                min:
+                                                  e.target.value !== ""
+                                                    ? Number(e.target.value)
+                                                    : undefined,
+                                              })
+                                            }
+                                          />
+                                        </Field>
+                                        <Field>
+                                          <FieldLabel htmlFor={`b-max-${prop.id}`}>
+                                            Max value
+                                          </FieldLabel>
+                                          <Input
+                                            id={`b-max-${prop.id}`}
+                                            type="number"
+                                            value={field.max ?? ""}
+                                            onChange={(e) =>
+                                              updateField(field.prop, {
+                                                max:
+                                                  e.target.value !== ""
+                                                    ? Number(e.target.value)
+                                                    : undefined,
+                                              })
+                                            }
+                                          />
+                                        </Field>
+                                        <Field>
+                                          <FieldLabel htmlFor={`b-step-${prop.id}`}>
+                                            Step
+                                          </FieldLabel>
+                                          <Input
+                                            id={`b-step-${prop.id}`}
+                                            type="number"
+                                            min={0.001}
+                                            step="any"
+                                            value={field.step ?? ""}
+                                            onChange={(e) =>
+                                              updateField(field.prop, {
+                                                step:
+                                                  e.target.value !== "" &&
+                                                  Number(e.target.value) > 0
+                                                    ? Number(e.target.value)
+                                                    : undefined,
+                                              })
+                                            }
+                                            placeholder="1"
+                                          />
+                                        </Field>
+                                      </>
+                                    )}
+                                  </FieldGroup>
+                                )}
+
+                                {/* Inline Options Editor for select / multi_select / status */}
+                                {supportsOptions && onUpdateProperty && (
+                                  <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
+                                    <span className="text-xs font-medium text-foreground">
+                                      Choices
+                                    </span>
+                                    <div className="flex flex-col gap-1.5">
+                                      {(prop.options ?? []).map((opt) => (
+                                        <div key={opt.id} className="flex items-center gap-2">
+                                          <Input
+                                            value={opt.name}
+                                            aria-label={`Option ${opt.name}`}
+                                            onChange={(e) =>
+                                              handleRenameOption(prop, opt.id, e.target.value)
+                                            }
+                                            className="h-8 text-xs"
+                                          />
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-xs"
+                                            aria-label={`Delete option ${opt.name}`}
+                                            onClick={() => handleRemoveOption(prop, opt.id)}
+                                            className="hover:text-destructive"
+                                          >
+                                            <PikaIcon
+                                              icon={MultipleCrossCancelIcon}
+                                              aria-hidden="true"
+                                            />
+                                          </Button>
+                                        </div>
+                                      ))}
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <Input
+                                        value={optionDrafts[prop.id] ?? ""}
+                                        onChange={(e) =>
+                                          setOptionDrafts((prev) => ({
+                                            ...prev,
+                                            [prop.id]: e.target.value,
+                                          }))
+                                        }
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Enter") {
+                                            e.preventDefault();
+                                            if (e.nativeEvent.isComposing) return;
+                                            handleAddOption(prop);
+                                          }
+                                        }}
+                                        placeholder="Add new choice…"
+                                        aria-label={`New choice for ${prop.name}`}
                                         className="h-8 text-xs"
                                       />
                                       <Button
                                         type="button"
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        aria-label={`Delete option ${opt.name}`}
-                                        onClick={() => handleRemoveOption(prop, opt.id)}
-                                        className="hover:text-destructive"
+                                        variant="outline"
+                                        size="default"
+                                        onClick={() => handleAddOption(prop)}
                                       >
-                                        <PikaIcon
-                                          icon={MultipleCrossCancelIcon}
-                                          aria-hidden="true"
-                                        />
+                                        <PikaIcon icon={PlusIcon} data-icon="inline-start" />
+                                        Add
                                       </Button>
                                     </div>
-                                  ))}
-                                </div>
-                                <div className="flex items-center gap-2">
-                                  <Input
-                                    value={optionDrafts[prop.id] ?? ""}
-                                    onChange={(e) =>
-                                      setOptionDrafts((prev) => ({
-                                        ...prev,
-                                        [prop.id]: e.target.value,
-                                      }))
-                                    }
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter") {
-                                        e.preventDefault();
-                                        if (e.nativeEvent.isComposing) return;
-                                        handleAddOption(prop);
-                                      }
-                                    }}
-                                    placeholder="Add new choice…"
-                                    aria-label={`New choice for ${prop.name}`}
-                                    className="h-8 text-xs"
-                                  />
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="default"
-                                    onClick={() => handleAddOption(prop)}
-                                  >
-                                    <PikaIcon icon={PlusIcon} data-icon="inline-start" />
-                                    Add
-                                  </Button>
-                                </div>
-                              </div>
-                            )}
+                                  </div>
+                                )}
 
-                            {/* Conditional Logic */}
-                            {otherProps.length > 0 && (
-                              <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-xs font-medium text-foreground">
-                                    Conditional visibility
-                                  </span>
-                                  {field.showIf && (
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="xs"
-                                      onClick={() => updateField(field.prop, { showIf: undefined })}
-                                    >
-                                      Clear rule
-                                    </Button>
-                                  )}
-                                </div>
-                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                                  <NativeSelect
-                                    value={field.showIf?.prop ?? ""}
-                                    aria-label={`Show ${prop.name} when field`}
-                                    onChange={(e) => {
-                                      if (!e.target.value) {
-                                        updateField(field.prop, { showIf: undefined });
-                                        return;
-                                      }
-                                      updateField(field.prop, {
-                                        showIf: {
-                                          prop: e.target.value,
-                                          op: field.showIf?.op ?? "equals",
-                                          value: field.showIf?.value ?? "",
-                                        },
-                                      });
-                                    }}
-                                    className="w-full text-xs"
-                                  >
-                                    <NativeSelectOption value="">Always show</NativeSelectOption>
-                                    {otherProps.map((op) => (
-                                      <NativeSelectOption key={op.id} value={op.id}>
-                                        When {op.name}…
-                                      </NativeSelectOption>
-                                    ))}
-                                  </NativeSelect>
-                                  {field.showIf && (
-                                    <>
+                                {/* Conditional Logic */}
+                                {otherProps.length > 0 && (
+                                  <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-xs font-medium text-foreground">
+                                        Conditional visibility
+                                      </span>
+                                      {field.showIf && (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="xs"
+                                          onClick={() =>
+                                            updateField(field.prop, { showIf: undefined })
+                                          }
+                                        >
+                                          Clear rule
+                                        </Button>
+                                      )}
+                                    </div>
+                                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                                       <NativeSelect
-                                        value={field.showIf.op}
-                                        aria-label={`Condition operator for ${prop.name}`}
-                                        onChange={(e) =>
+                                        value={field.showIf?.prop ?? ""}
+                                        aria-label={`Show ${prop.name} when field`}
+                                        onChange={(e) => {
+                                          if (!e.target.value) {
+                                            updateField(field.prop, { showIf: undefined });
+                                            return;
+                                          }
                                           updateField(field.prop, {
                                             showIf: {
-                                              ...field.showIf!,
-                                              op: e.target.value as DbFormFieldConditionOp,
+                                              prop: e.target.value,
+                                              op: field.showIf?.op ?? "equals",
+                                              value: field.showIf?.value ?? "",
                                             },
-                                          })
-                                        }
+                                          });
+                                        }}
                                         className="w-full text-xs"
                                       >
-                                        {CONDITION_OPS.map((c) => (
-                                          <NativeSelectOption key={c.value} value={c.value}>
-                                            {c.label}
+                                        <NativeSelectOption value="">
+                                          Always show
+                                        </NativeSelectOption>
+                                        {otherProps.map((op) => (
+                                          <NativeSelectOption key={op.id} value={op.id}>
+                                            When {op.name}…
                                           </NativeSelectOption>
                                         ))}
                                       </NativeSelect>
-                                      {CONDITION_OPS.find((c) => c.value === field.showIf?.op)
-                                        ?.needsValue && (
-                                        <Input
-                                          value={field.showIf.value ?? ""}
-                                          aria-label={`Condition value for ${prop.name}`}
-                                          onChange={(e) =>
-                                            updateField(field.prop, {
-                                              showIf: {
-                                                ...field.showIf!,
-                                                value: e.target.value,
-                                              },
-                                            })
-                                          }
-                                          placeholder="Value or option ID"
-                                          className="h-8 text-xs"
-                                        />
+                                      {field.showIf && (
+                                        <>
+                                          <NativeSelect
+                                            value={field.showIf.op}
+                                            aria-label={`Condition operator for ${prop.name}`}
+                                            onChange={(e) =>
+                                              updateField(field.prop, {
+                                                showIf: {
+                                                  ...field.showIf!,
+                                                  op: e.target.value as DbFormFieldConditionOp,
+                                                },
+                                              })
+                                            }
+                                            className="w-full text-xs"
+                                          >
+                                            {CONDITION_OPS.map((c) => (
+                                              <NativeSelectOption key={c.value} value={c.value}>
+                                                {c.label}
+                                              </NativeSelectOption>
+                                            ))}
+                                          </NativeSelect>
+                                          {CONDITION_OPS.find((c) => c.value === field.showIf?.op)
+                                            ?.needsValue && (
+                                            <Input
+                                              value={field.showIf.value ?? ""}
+                                              aria-label={`Condition value for ${prop.name}`}
+                                              onChange={(e) =>
+                                                updateField(field.prop, {
+                                                  showIf: {
+                                                    ...field.showIf!,
+                                                    value: e.target.value,
+                                                  },
+                                                })
+                                              }
+                                              placeholder="Value or option ID"
+                                              className="h-8 text-xs"
+                                            />
+                                          )}
+                                        </>
                                       )}
-                                    </>
-                                  )}
-                                </div>
+                                    </div>
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Add existing or create new field */}
-                <div className="flex flex-col gap-3 border-t border-border/70 bg-muted/25 p-(--card-spacing)">
-                  {missingCandidateProps.length > 0 && (
-                    <NativeSelect
-                      value=""
-                      aria-label="Add existing database field"
-                      onChange={(e) => {
-                        if (!e.target.value) return;
-                        updateFields([...configuredFields, { prop: e.target.value }]);
-                        setExpandedFieldId(e.target.value);
-                      }}
-                      className="w-full text-xs"
-                    >
-                      <NativeSelectOption value="">
-                        + Add existing database field…
-                      </NativeSelectOption>
-                      {missingCandidateProps.map((p) => (
-                        <NativeSelectOption key={p.id} value={p.id}>
-                          {p.name} ({DB_PROP_LABELS[p.type]})
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
-                  )}
-
-                  {onAddProperty && (
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
-                      <NativeSelect
-                        value={newFieldTypeKey}
-                        onChange={(e) => setNewFieldTypeKey(e.target.value)}
-                        aria-label="New field type"
-                        className="w-full text-xs"
-                      >
-                        {CREATE_FIELD_OPTIONS.map((opt) => (
-                          <NativeSelectOption key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </NativeSelectOption>
-                        ))}
-                      </NativeSelect>
-                      <Input
-                        value={newFieldName}
-                        aria-label="New field name"
-                        onChange={(e) => setNewFieldName(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            if (e.nativeEvent.isComposing) return;
-                            handleCreateField();
-                          }
-                        }}
-                        placeholder="Field name (optional)"
-                        className="h-8 text-xs"
-                      />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="default"
-                        onClick={handleCreateField}
-                      >
-                        <PikaIcon icon={PlusIcon} data-icon="inline-start" />
-                        Add field
-                      </Button>
+                        );
+                      })}
                     </div>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
+
+                    {/* Add existing or create new field */}
+                    <div className="flex flex-col gap-3 border-t border-border/70 bg-muted/25 p-(--card-spacing)">
+                      {missingCandidateProps.length > 0 && (
+                        <NativeSelect
+                          value=""
+                          aria-label="Add existing database field"
+                          onChange={(e) => {
+                            if (!e.target.value) return;
+                            updateFields([...configuredFields, { prop: e.target.value }]);
+                            setExpandedFieldId(e.target.value);
+                          }}
+                          className="w-full text-xs"
+                        >
+                          <NativeSelectOption value="">
+                            + Add existing database field…
+                          </NativeSelectOption>
+                          {missingCandidateProps.map((p) => (
+                            <NativeSelectOption key={p.id} value={p.id}>
+                              {p.name} ({DB_PROP_LABELS[p.type]})
+                            </NativeSelectOption>
+                          ))}
+                        </NativeSelect>
+                      )}
+
+                      {onAddProperty && (
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                          <NativeSelect
+                            value={newFieldTypeKey}
+                            onChange={(e) => setNewFieldTypeKey(e.target.value)}
+                            aria-label="New field type"
+                            className="w-full text-xs"
+                          >
+                            {CREATE_FIELD_OPTIONS.map((opt) => (
+                              <NativeSelectOption key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </NativeSelectOption>
+                            ))}
+                          </NativeSelect>
+                          <Input
+                            value={newFieldName}
+                            aria-label="New field name"
+                            onChange={(e) => setNewFieldName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                if (e.nativeEvent.isComposing) return;
+                                handleCreateField();
+                              }
+                            }}
+                            placeholder="Field name (optional)"
+                            className="h-8 text-xs"
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="default"
+                            onClick={handleCreateField}
+                          >
+                            <PikaIcon icon={PlusIcon} data-icon="inline-start" />
+                            Add field
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            </details>
 
             {/* Form Settings */}
-            <Card className="[--card-spacing:--spacing(4)] sm:[--card-spacing:--spacing(5)]">
+            <Card className="mx-auto w-full max-w-[44rem] [--card-spacing:--spacing(4)] sm:[--card-spacing:--spacing(5)]">
               <CardHeader className="border-b border-border/70">
                 <CardTitle className="text-base">Form settings</CardTitle>
                 <CardDescription>
